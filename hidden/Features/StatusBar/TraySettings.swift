@@ -5,11 +5,10 @@ import HotKey
 final class TraySettings: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = TraySettings()
     private var window: NSWindow?
-    private var generation = UUID()
-    @Published var entries: [TrayItem] = []
     @Published var message: String?
     @Published var busy = false
     @Published var trusted = false
+    @Published var captureAllowed = false
 
     private var controller: StatusBarController {
         (NSApp.delegate as! AppDelegate).statusBarController
@@ -23,69 +22,69 @@ final class TraySettings: NSObject, ObservableObject, NSWindowDelegate {
             panel.styleMask = [.closable, .titled, .miniaturizable]
             panel.isReleasedWhenClosed = false
             panel.delegate = self
-            panel.center()
-            if let frame = NSScreen.main?.visibleFrame {
-                panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.midY - panel.frame.height / 2))
-            }
             window = panel
         }
+        if window?.isVisible == false { window?.center() }
         window?.bringToFront()
+        message = nil
         refresh()
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        generation = UUID()
-        entries = []
     }
 
     func refresh() {
         guard !busy, window?.isVisible == true else { return }
-        trusted = AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
-        guard trusted, let geometry = controller.geometry else { entries = []; return }
-        let id = UUID()
-        generation = id
-        let ltr = Constant.isUsingLTRLanguage
-        Task.detached(priority: .userInitiated) {
-            let raw = TrayItems.read(separator: geometry.0, permanent: geometry.1, ltr: ltr)
-            let fresh = await TrayItems.capture(raw)
-            await self.accept(fresh, id: id)
-        }
+        trusted = AXIsProcessTrusted()
+        captureAllowed = CGPreflightScreenCaptureAccess()
+        guard let geometry = controller.geometry else { return }
+        TrayCatalog.shared.refresh(geometry, scope: .settings)
     }
 
-    private func accept(_ fresh: [TrayItem], id: UUID) async {
-        while generation == id && NSEvent.pressedMouseButtons != 0 {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-        }
-        guard generation == id else { return }
-        entries = fresh
+    func arrangeNative() {
+        window?.orderOut(nil)
+        controller.beginArranging()
     }
 
-    func apply(_ placement: Placement, to item: TrayItem) {
+    func drop(_ source: TrayItem, in placement: Placement, on target: TrayItem?, among entries: [TrayItem]) {
         guard !busy else { return }
-        if item.permanent {
-            message = "此图标在第二条分隔线外。右键点箭头，选择“切换分隔线”，再按住 ⌘ 将图标拖回来。"
+        let layout = TrayLayout.shared
+        let ids = entries.map(\.id)
+        message = nil
+        if source.permanent {
+            message = "此项在永久隐藏区。点“整理菜单栏”，按住 ⌘ 把它拖回右侧。"
             return
         }
-        message = nil
-        generation = UUID()
+        if ids.contains(source.id) {
+            if let destination = target?.id ?? ids.last {
+                layout.move(source.id, to: destination, visible: ids)
+            }
+            return
+        }
+        // Preserve the exact drop target when moving between rows.
         busy = true
         Task {
-            try? await Task.sleep(nanoseconds: 100_000_000)
-            let wantsPin = placement == .pinned
-            var moved = true
-            if !item.hidden && !wantsPin {
-                moved = await controller.relocate(item, pinned: wantsPin)
+            var success = true
+            if !source.hidden {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                success = await controller.relocate(source, pinned: false)
             }
-            if moved {
-                TrayLayout.shared.setExcluded(item.id, placement == .excluded)
-                TrayLayout.shared.setMirrored(item.id, wantsPin && item.hidden)
+            if success {
+                layout.setExcluded(source.id, placement == .excluded)
+                layout.setMirrored(source.id, placement == .pinned)
+                if let target = target {
+                    layout.move(source.id, to: target.id, visible: ids + [source.id])
+                } else if let last = ids.last {
+                    layout.move(source.id, to: last, visible: [source.id] + ids)
+                }
                 controller.syncPins()
             } else {
-                message = "系统未移动「\(item.caption)」。可按住 ⌘ 拖过分隔线后刷新。部分系统图标位置固定。"
+                message = "macOS 没有移动「\(source.caption)」。点“整理菜单栏”试试 ⌘ 拖动。时钟等系统项可能固定。"
             }
-            try? await Task.sleep(nanoseconds: 280_000_000)
+            if !source.hidden || placement == .pinned {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
             busy = false
-            refresh()
+            if !source.hidden, let frames = controller.geometry {
+                TrayCatalog.shared.refresh(frames, scope: window?.isVisible == true ? .settings : .metadata, force: true)
+            }
         }
     }
 }
@@ -136,87 +135,115 @@ private struct ShortcutRecorder: View {
 private struct SettingsView: View {
     @ObservedObject var model: TraySettings
     @ObservedObject private var layout = TrayLayout.shared
+    @ObservedObject private var catalog = TrayCatalog.shared
 
-    private func lane(_ zone: Placement) -> some View {
-        let items = layout.sorted(model.entries.filter {
-            ($0.permanent ? .excluded : layout.placement(id: $0.id, behindDivider: $0.hidden)) == zone
-        })
-        let light = TrayItems.lightGlyphs(model.entries)
-        return HStack(spacing: 8) {
-            Text(zone.rawValue).font(.callout).frame(width: 56, alignment: .leading)
+    private func lane(_ zone: Placement?, title: String) -> some View {
+        let items = zone == nil ? catalog.items.filter { !$0.hidden && !$0.permanent } :
+            layout.sorted(catalog.items.filter {
+                $0.hidden && ($0.permanent ? .excluded : layout.placement(id: $0.id, behindDivider: true)) == zone
+            })
+        let dark = catalog.bright
+        return HStack(spacing: 10) {
+            Text(title).font(.callout).frame(width: 62, alignment: .leading)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(items) { item in
                         StatusGlyph(item: item)
-                            .frame(width: min(148, max(28, item.width * 0.94)), height: 34)
+                            .frame(width: item.tileWidth, height: 34)
                             .overlay(TrayTarget(item: item, press: {}, drop: { source in
-                                if items.contains(where: { $0.id == source.id }) {
-                                    layout.move(source.id, to: item.id, visible: items.map(\.id))
-                                } else { model.apply(zone, to: source) }
+                                if let zone = zone { model.drop(source, in: zone, on: item, among: items) }
+                                else { model.message = "系统栏由 macOS 排列。按住 ⌘ 直接在屏幕顶部拖动图标。" }
                             }))
                     }
-                    Color.clear.frame(width: max(36, 460 - items.reduce(CGFloat(0)) {
-                        $0 + min(148, max(28, $1.width * 0.94))
-                    }), height: 34)
-                    .overlay(TrayTarget(item: nil, press: {}, drop: { source in
-                        if let last = items.last, items.contains(where: { $0.id == source.id }) {
-                            layout.move(source.id, to: last.id, visible: items.map(\.id))
-                        } else { model.apply(zone, to: source) }
-                    }))
+                    if let zone = zone {
+                        ZStack {
+                            if items.isEmpty {
+                                Text("拖到这里").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(width: max(36, 468 - items.reduce(CGFloat(0)) { $0 + $1.tileWidth }), height: 34)
+                        .overlay(TrayTarget(item: nil, press: {}, drop: {
+                            model.drop($0, in: zone, on: nil, among: items)
+                        }))
+                    }
                 }
-            }.padding(.horizontal, 6).frame(height: 40)
-                .background(light ? Color(white: 0.20) : Color(white: 0.94), in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).stroke(.secondary.opacity(0.18)))
+            }
+            .padding(.horizontal, 6).frame(height: 40)
+            .environment(\.colorScheme, dark ? .dark : .light)
+            .background(dark ? Color(white: 0.19) : Color(white: 0.99), in: RoundedRectangle(cornerRadius: 9))
         }
     }
 
+    private var pinHint: String {
+        let count = catalog.items.filter { $0.hidden && !$0.permanent && layout.mirrors.contains($0.id) && !layout.displayedPins.contains($0.id) }.count
+        if count > 0 { return "常驻区空间不足，后面 \(count) 项已放入下拉面板。把最常用的拖到最左边。" }
+        return "按顺序从左往右常驻，放不下的保留在下拉面板。系统栏的顺序用 ⌘ 在屏幕顶部拖动。"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Text("展开方式")
                 Spacer()
                 Picker("展开方式", selection: $layout.mode) {
                     Text("紧凑单行").tag(TrayMode.compact)
                     Text("应用网格").tag(TrayMode.grid)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 202)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 208)
             }
             HStack {
                 Text("全局快捷键")
                 Spacer()
                 ShortcutRecorder()
             }
-            Toggle("紧凑模式也显示常驻图标", isOn: $layout.includePinned)
-            Divider()
+            HStack {
+                Toggle("显示托盘图标", isOn: Binding(get: { layout.useImages && model.captureAllowed }, set: { enabled in
+                    layout.useImages = enabled
+                    if enabled && !CGPreflightScreenCaptureAccess() { TrayPanel.authorize(screen: true) }
+                    if !enabled { catalog.clearImages() }
+                    model.refresh()
+                }))
+                Spacer()
+                Toggle("紧凑模式也显示常驻项", isOn: $layout.includePinned)
+            }
+            Text(model.captureAllowed && layout.useImages ?
+                 "打开面板或设置时读取图标窗口。关闭此选项可改用文字。" :
+                 "当前使用文字。只有显示真实托盘图标才需要屏幕录制权限。")
+                .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Text("图标位置").font(.headline)
                 Spacer()
-                if model.busy { ProgressView().controlSize(.small) }
                 Button("重置排序") { layout.resetOrder() }.disabled(layout.order.isEmpty)
                 Button { model.message = nil; model.refresh() } label: { Image(systemName: "arrow.clockwise") }
                     .help("刷新图标").disabled(model.busy)
-            }
+            }.padding(.top, 4)
             if model.trusted {
                 VStack(spacing: 8) {
-                    lane(.pinned)
-                    lane(.drawer)
-                    lane(.excluded)
+                    lane(.pinned, title: "常驻")
+                    lane(.drawer, title: "收纳")
+                    lane(.excluded, title: "完全隐藏")
+                    lane(nil, title: "系统栏")
                 }.allowsHitTesting(!model.busy)
-                Text(model.message ?? "拖动图标排序或换行。也可以按住 ⌥ 点菜单栏箭头，再按住 ⌘ 将图标拖过分隔线。")
-                    .font(.callout).foregroundStyle(model.message == nil ? Color.secondary : Color.primary)
-                    .fixedSize(horizontal: false, vertical: true).frame(height: 34, alignment: .topLeading)
+                Text(model.message ?? pinHint).font(.callout)
+                    .foregroundStyle(model.message == nil ? Color.secondary : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true).frame(height: 32, alignment: .topLeading)
             } else {
-                Button("授权读取菜单栏图标…") { TrayPanel.authorize() }
+                Text("开启辅助功能后即可查看、点击和排列菜单栏项目。")
+                Button("打开辅助功能设置") { TrayPanel.authorize() }
             }
             Spacer(minLength: 0)
             HStack {
+                Button("整理菜单栏") { model.arrangeNative() }
+                    .help("暂时展开屏幕顶部的图标。按住 ⌘ 拖过竖线，左边收纳，右边常驻。")
                 Button("通用设置…") { PreferencesWindowController.shared.window?.bringToFront() }
                 Spacer()
                 Button("退出 Clean Tray") { NSApp.terminate(nil) }
             }
         }
-        .padding(20).frame(width: 588, height: 432)
+        .padding(20).frame(width: 600, height: 504)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            if !model.trusted { model.refresh() }
+            if model.trusted != AXIsProcessTrusted() || model.captureAllowed != CGPreflightScreenCaptureAccess() {
+                model.refresh()
+            }
         }
     }
 }

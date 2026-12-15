@@ -89,13 +89,14 @@ struct StatusGlyph: View {
         if let icon = item.icon {
             Image(nsImage: icon).resizable().scaledToFit().accessibilityHidden(true)
         } else {
-            Image(systemName: "questionmark").help(item.name)
+            Text(item.caption).lineLimit(1).font(.system(size: 12, weight: .medium))
+                .truncationMode(.tail).padding(.horizontal, 4)
         }
     }
 }
 
 private struct TrayView: View {
-    let items: [TrayItem]?
+    let items: [TrayItem]
     let trusted: Bool
     let error: String?
     let heightLimit: CGFloat
@@ -103,59 +104,67 @@ private struct TrayView: View {
     let select: (TrayItem) -> Void
     let settings: () -> Void
     let authorize: () -> Void
-    let toggleBar: () -> Void
     @ObservedObject private var layout = TrayLayout.shared
 
     private var compact: Bool { layout.mode == .compact }
-    private func width(_ item: TrayItem) -> CGFloat { min(180, max(26, item.width * 0.91)) }
 
     private func tiles(_ shown: [TrayItem]) -> some View {
         ForEach(shown) { item in
             VStack(spacing: 0) {
-                StatusGlyph(item: item)
-                    .frame(width: compact ? width(item) : 74, height: 34)
-                if !compact {
+                StatusGlyph(item: item).frame(width: compact ? item.tileWidth : 74, height: 34)
+                if !compact && item.icon != nil {
                     Text(item.caption).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
                 }
             }
-            .frame(width: compact ? width(item) : 78, height: compact ? 34 : 60)
+            .frame(width: compact ? item.tileWidth : 78, height: compact ? 34 : 60)
             .overlay(TrayTarget(item: item, press: { select(item) }, drop: { source in
                 layout.move(source.id, to: item.id, visible: shown.map(\.id))
             }))
         }
     }
 
+    private var gear: some View {
+        Button(action: settings) {
+            Image(systemName: "gearshape").font(.system(size: 15, weight: .medium))
+                .frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false).help("设置").accessibilityLabel("设置")
+    }
+
     var body: some View {
-        let shown = layout.sorted((items ?? []).filter { layout.visible(id: $0.id, behindDivider: $0.hidden) })
+        let shown = layout.sorted(items.filter { !$0.permanent && layout.visible(id: $0.id, behindDivider: $0.hidden) })
         if !trusted || error != nil {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Clean Tray").font(.headline)
-                Text(error ?? (AXIsProcessTrusted() ?
-                    "允许屏幕录制后，Clean Tray 才能显示各应用的菜单栏图标。仅截取图标窗口，图像不写入磁盘。" :
-                    "请允许 Clean Tray 通过辅助功能读取和点击菜单栏图标。"))
+                HStack { Text("Clean Tray").font(.headline); Spacer(); gear }
+                Text(error ?? "请允许 Clean Tray 通过辅助功能读取和点击菜单栏图标。")
                     .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    if !trusted { Button("打开系统设置", action: authorize) }
-                    Button("展开原菜单栏", action: toggleBar)
-                }
-            }.padding(16).frame(width: 350)
-        } else if items == nil || shown.isEmpty {
-            HStack {
-                if items == nil { ProgressView().controlSize(.small) }
-                else { Button("设置收纳图标…", action: settings) }
-            }.padding(10)
+                if !trusted { Button("打开辅助功能设置", action: authorize) }
+            }.padding(14).frame(width: 336)
+        } else if shown.isEmpty {
+            HStack(spacing: 8) {
+                Text("收纳区为空").font(.callout).foregroundStyle(.secondary)
+                gear
+            }.padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 4)
         } else if compact {
-            let total = shown.reduce(CGFloat(0)) { $0 + width($1) }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) { tiles(shown) }
-            }.frame(width: min(widthLimit - 12, ceil(total)), height: 34)
-                .padding(.horizontal, 6).padding(.vertical, 2)
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) { tiles(shown) }
+                }.frame(width: min(widthLimit - 48, ceil(shown.reduce(0) { $0 + $1.tileWidth })), height: 34)
+                gear
+            }.padding(.horizontal, 6).padding(.vertical, 2)
         } else {
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(78), spacing: 2), count: 5), spacing: 2) {
-                    tiles(shown)
-                }.padding(.vertical, 8)
-            }.frame(width: 418, height: min(CGFloat(((shown.count + 4) / 5) * 62 + 14), heightLimit))
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Clean Tray").font(.headline)
+                    Spacer()
+                    gear
+                }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 6)
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(78), spacing: 2), count: 5), spacing: 2) {
+                        tiles(shown)
+                    }.padding(.bottom, 10)
+                }.frame(height: min(CGFloat(((shown.count + 4) / 5) * 62 + 10), heightLimit))
+            }.frame(width: 418)
         }
     }
 }
@@ -163,14 +172,11 @@ private struct TrayView: View {
 final class TrayPanel: NSPanel {
     private var outsideMonitor: Any?
     private var localMonitor: Any?
-    private var request = UUID()
-    private var capture: Task<Void, Never>?
+    private weak var anchorButton: NSStatusBarButton?
+    private var error: String?
     var onSelect: ((TrayItem) -> Void)?
-    var onToggleBar: (() -> Void)?
     var onClose: (() -> Void)?
-
     var isOpening: Bool { localMonitor != nil }
-
     override var canBecomeKey: Bool { true }
 
     init() {
@@ -187,97 +193,76 @@ final class TrayPanel: NSPanel {
 
     override func cancelOperation(_ sender: Any?) { dismiss() }
 
-    static func authorize() {
-        if AXIsProcessTrusted() {
+    static func authorize(screen: Bool = false) {
+        let pane: String
+        if screen {
             _ = CGRequestScreenCaptureAccess()
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                NSWorkspace.shared.open(url)
-            }
-            return
+            pane = "ScreenCapture"
+        } else {
+            let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+            pane = "Accessibility"
         }
-        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + pane) {
             NSWorkspace.shared.open(url)
         }
     }
 
     func dismiss() {
-        capture?.cancel()
-        request = UUID()
         if let monitor = outsideMonitor { NSEvent.removeMonitor(monitor) }
         if let monitor = localMonitor { NSEvent.removeMonitor(monitor) }
         outsideMonitor = nil
         localMonitor = nil
+        anchorButton = nil
         orderOut(nil)
         contentView = nil
         onClose?()
     }
 
-    func show(from button: NSStatusBarButton, separator: CGRect, permanent: CGRect?, error: String? = nil) {
-        guard let window = button.window, let screen = window.screen ?? NSScreen.main else { return }
-        let anchor = window.frame
-        let bounds = screen.visibleFrame.insetBy(dx: 8, dy: 0)
-        let top = min(anchor.minY, bounds.maxY) - 6
-        let trusted = AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
-        let current = UUID()
-        request = current
-        let render: ([TrayItem]?) -> Void = { [weak self] entries in
-            guard let self = self, self.request == current else { return }
-            let view = TrayView(items: entries, trusted: trusted, error: error, heightLimit: top - bounds.minY - 60, widthLimit: bounds.width,
-                select: { [weak self] in self?.dismiss(); self?.onSelect?($0) },
-                settings: { [weak self] in self?.dismiss(); Util.showPrefWindow() },
-                authorize: { [weak self] in
-                    self?.dismiss()
-                    TrayPanel.authorize()
-                },
-                toggleBar: { [weak self] in self?.dismiss(); self?.onToggleBar?() })
-            if let entries = entries {
-                self.appearance = NSAppearance(named: TrayItems.lightGlyphs(entries) ? .darkAqua : .aqua)
-            }
-            let host = NSHostingView(rootView: view)
-            let size = host.fittingSize
-            let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-            background.material = .popover
-            background.state = .active
-            background.wantsLayer = true
-            background.layer?.cornerRadius = size.height < 60 ? 10 : 14
-            background.layer?.masksToBounds = true
-            host.frame = background.bounds
-            background.addSubview(host)
-            let x = min(max(anchor.midX - size.width / 2, bounds.minX), bounds.maxX - size.width)
-            self.setFrame(NSRect(x: x.rounded(), y: top - size.height, width: size.width, height: size.height), display: false)
-            self.contentView = background
-            self.invalidateShadow()
-            self.makeKeyAndOrderFront(nil)
-        }
-        if !trusted || error != nil { render(nil) }
-        else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-                if self?.isVisible == false { render(nil) }
-            }
-        }
+    func show(from button: NSStatusBarButton, error: String? = nil) {
+        guard let window = button.window else { return }
+        if isOpening { dismiss() }
+        self.error = error
+        anchorButton = button
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in self?.dismiss() }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self, weak window] event in
             if event.window !== self && event.window !== window { self?.dismiss() }
             return event
         }
-        guard trusted, error == nil else { return }
-        let ltr = Constant.isUsingLTRLanguage
-        let layout = TrayLayout.shared
-        let includePinned = layout.mode == .grid || layout.includePinned
-        let excluded = layout.excluded
-        let mirrors = layout.mirrors
-        capture = Task.detached(priority: .userInitiated) {
-            let items = TrayItems.read(separator: separator, permanent: permanent, ltr: ltr)
-            guard !Task.isCancelled else { return }
-            let visible = items.filter {
-                !$0.permanent && !($0.hidden && excluded.contains($0.id)) &&
-                (includePinned || ($0.hidden && !mirrors.contains($0.id)))
-            }
-            let fresh = await TrayItems.capture(visible)
-            if !Task.isCancelled { await MainActor.run { render(fresh) } }
-        }
+        redraw()
+    }
+
+    func redraw() {
+        guard let window = anchorButton?.window, let screen = window.screen ?? NSScreen.main else { return }
+        let anchor = window.frame
+        let bounds = screen.visibleFrame.insetBy(dx: 8, dy: 0)
+        let top = min(anchor.minY, bounds.maxY) - 5
+        let catalog = TrayCatalog.shared
+        let trusted = AXIsProcessTrusted()
+        if trusted && !catalog.ready && error == nil { return }
+        let view = TrayView(items: catalog.items, trusted: trusted, error: error,
+            heightLimit: top - bounds.minY - 50, widthLimit: bounds.width,
+            select: { [weak self] item in self?.dismiss(); self?.onSelect?(item) },
+            settings: { [weak self] in self?.dismiss(); Util.showPrefWindow() },
+            authorize: { [weak self] in self?.dismiss(); TrayPanel.authorize() })
+        let dark = catalog.bright
+        appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: view)
+        host.focusRingType = .none
+        let size = host.fittingSize
+        let surface = NSView(frame: NSRect(origin: .zero, size: size))
+        surface.wantsLayer = true
+        surface.layer?.backgroundColor = NSColor(white: dark ? 0.16 : 0.975, alpha: 0.97).cgColor
+        surface.layer?.cornerRadius = size.height < 60 ? 10 : 14
+        surface.layer?.masksToBounds = true
+        host.frame = surface.bounds
+        surface.addSubview(host)
+        let center = Constant.isUsingLTRLanguage ? anchor.maxX - 16 : anchor.minX + 16
+        let x = min(max(center - size.width / 2, bounds.minX), bounds.maxX - size.width)
+        setFrame(NSRect(x: x.rounded(), y: top - size.height, width: size.width, height: size.height), display: false)
+        contentView = surface
+        invalidateShadow()
+        if !isVisible { makeKeyAndOrderFront(nil) }
     }
 }

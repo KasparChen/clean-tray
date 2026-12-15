@@ -7,6 +7,25 @@ enum Placement: String, CaseIterable { case pinned = "常驻", drawer = "收纳"
 final class TrayLayout: ObservableObject {
     static let shared = TrayLayout()
     private let defaults: UserDefaults
+    var changed: (() -> Void)?
+    @Published var displayedPins = Set<String>()
+    @Published var useImages: Bool {
+        didSet { defaults.set(useImages, forKey: "tray.useImages"); changed?() }
+    }
+    // The right edge belongs to the arrow. AppKit can hide the whole item up to 20pt inside the reported safe area.
+    static func pinBudget(edge: CGFloat, safeEdge: CGFloat) -> CGFloat {
+        max(0, floor(edge - safeEdge) - 32 - 24)
+    }
+
+    static func fit(_ widths: [CGFloat], budget: CGFloat) -> Int {
+        var space = budget
+        for (index, width) in widths.enumerated() {
+            if width > space { return index }
+            space -= width
+        }
+        return widths.count
+    }
+
     @Published var mode: TrayMode { didSet { defaults.set(mode.rawValue, forKey: "tray.mode") } }
     @Published var includePinned: Bool { didSet { defaults.set(includePinned, forKey: "tray.includePinned") } }
     @Published private(set) var mirrors: Set<String> {
@@ -16,11 +35,12 @@ final class TrayLayout: ObservableObject {
         didSet { defaults.set(excluded.sorted(), forKey: "tray.excluded") }
     }
     @Published private(set) var order: [String] {
-        didSet { defaults.set(order, forKey: "tray.order") }
+        didSet { defaults.set(order, forKey: "tray.order"); changed?() }
     }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        useImages = defaults.object(forKey: "tray.useImages") == nil || defaults.bool(forKey: "tray.useImages")
         mode = TrayMode(rawValue: defaults.string(forKey: "tray.mode") ?? "") ?? .compact
         includePinned = defaults.bool(forKey: "tray.includePinned")
         mirrors = Set(defaults.stringArray(forKey: "tray.pins") ?? [])
@@ -44,7 +64,8 @@ final class TrayLayout: ObservableObject {
 
     func visible(id: String, behindDivider: Bool) -> Bool {
         let zone = placement(id: id, behindDivider: behindDivider)
-        return zone != .excluded && (mode == .grid || includePinned || zone == .drawer)
+        let overflow = behindDivider && mirrors.contains(id) && !displayedPins.contains(id)
+        return zone != .excluded && (mode == .grid || includePinned || zone == .drawer || overflow)
     }
 
     func sorted<T: Identifiable>(_ items: [T]) -> [T] where T.ID == String {

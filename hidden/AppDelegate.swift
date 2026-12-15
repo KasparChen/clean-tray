@@ -11,7 +11,7 @@ import HotKey
 
 @NSApplicationMain
 
-class AppDelegate: NSObject, NSApplicationDelegate{
+@MainActor class AppDelegate: NSObject, NSApplicationDelegate{
     
     lazy var statusBarController = StatusBarController()
     

@@ -15,6 +15,12 @@ struct TrayItem: Identifiable {
     let permanent: Bool
 
 
+    var tileWidth: CGFloat {
+        if icon != nil { return min(180, max(26, (width * 0.91).rounded())) }
+        let text = (caption as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12)])
+        return min(100, max(32, ceil(text.width + 15)))
+    }
+
     var caption: String {
         switch name {
         case "Microsoft Defender Helper": return "Defender"
@@ -49,7 +55,7 @@ enum TrayItems {
 
     // The content filter targets just the status window. No desktop capture or files.
     static func capture(_ input: [TrayItem]) async -> [TrayItem] {
-        guard CGPreflightScreenCaptureAccess(), !input.isEmpty,
+        guard !Task.isCancelled, !input.isEmpty, CGPreflightScreenCaptureAccess(),
               let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         else { return input }
         let ids = Set(input.map(\.windowID))
@@ -57,6 +63,7 @@ enum TrayItems {
         var entries = input
         await withTaskGroup(of: (CGWindowID, CGImage?).self) { group in
             for window in windows {
+                if Task.isCancelled { break }
                 guard let item = input.first(where: { $0.windowID == window.windowID }),
                       window.owningApplication?.processID == item.pid,
                       window.frame.height <= 64, window.frame.width < 600 else { continue }
@@ -172,5 +179,97 @@ enum TrayItems {
         }
         guard !Task.isCancelled else { return .failure }
         return AXUIElementPerformAction(item.element, kAXPressAction as CFString)
+    }
+}
+
+/// One in-memory snapshot shared by the drawer, settings and menu bar.
+/// Startup enumerates accessibility metadata only. Images are requested on demand.
+@MainActor
+final class TrayCatalog: ObservableObject {
+    static let shared = TrayCatalog()
+    @Published private(set) var items: [TrayItem] = []
+    @Published private(set) var ready = false
+    @Published private(set) var bright = true
+    private var load: Task<Void, Never>?
+    private var request = UUID()
+    private var lastImageUpdate = Date.distantPast
+    private var capturedNative = false
+    var updated: (() -> Void)?
+
+    enum Scope { case metadata, drawer, settings }
+
+    func clearImages() {
+        request = UUID()
+        load?.cancel()
+        load = nil
+        lastImageUpdate = .distantPast
+        items = items.map { entry in var copy = entry; copy.icon = nil; return copy }
+        bright = false
+        updated?()
+    }
+
+    func refresh(_ frames: (CGRect, CGRect?), scope: Scope, force: Bool = false) {
+        if scope == .metadata && load != nil && !force { return }
+        let layout = TrayLayout.shared
+        let images = layout.useImages && scope != .metadata && CGPreflightScreenCaptureAccess()
+        guard AXIsProcessTrusted() else {
+            request = UUID()
+            load?.cancel()
+            load = nil
+            items = []
+            ready = true
+            updated?()
+            return
+        }
+        if !images && scope != .metadata && items.contains(where: { $0.icon != nil }) { clearImages() }
+        let native = scope == .settings || layout.mode == .grid || layout.includePinned
+        if !force && images && scope == .drawer && (!native || capturedNative) &&
+            Date().timeIntervalSince(lastImageUpdate) < 2 { return }
+        let generation = UUID()
+        request = generation
+        load?.cancel()
+        let old = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let excluded = layout.excluded
+        let ltr = Constant.isUsingLTRLanguage
+        load = Task.detached(priority: .userInitiated) {
+            var entries = TrayItems.read(separator: frames.0, permanent: frames.1, ltr: ltr)
+            if Task.isCancelled { return }
+            for index in entries.indices {
+                let item = entries[index]
+                if let previous = old[item.id], previous.windowID == item.windowID, previous.pid == item.pid {
+                    entries[index].icon = previous.icon
+                }
+            }
+            if images {
+                let input = entries.filter {
+                    scope == .settings || (!$0.permanent && ($0.hidden ? !excluded.contains($0.id) : native))
+                }
+                let snapshot = await TrayItems.capture(input)
+                guard !Task.isCancelled else { return }
+                let icons = Dictionary(snapshot.map { ($0.id, $0.icon) }, uniquingKeysWith: { first, _ in first })
+                for index in entries.indices {
+                    let item = entries[index]
+                    if let icon = icons[item.id] ?? nil { entries[index].icon = icon }
+                    else if scope == .drawer && (item.permanent || (item.hidden && excluded.contains(item.id))) {
+                        entries[index].icon = nil
+                    }
+                }
+            }
+            await self.publish(entries, generation: generation, images: images, native: native)
+        }
+    }
+
+    private func publish(_ entries: [TrayItem], generation: UUID, images: Bool, native: Bool) async {
+        while request == generation && NSEvent.pressedMouseButtons != 0 {
+            try? await Task.sleep(nanoseconds: 70_000_000)
+        }
+        guard request == generation, !Task.isCancelled else { return }
+        load = nil
+        capturedNative = images && native
+        lastImageUpdate = images ? Date() : .distantPast
+        bright = entries.contains(where: { $0.icon != nil }) && TrayItems.lightGlyphs(entries)
+        items = entries
+        ready = true
+        updated?()
     }
 }
