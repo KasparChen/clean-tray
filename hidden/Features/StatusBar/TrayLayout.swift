@@ -1,0 +1,68 @@
+import Foundation
+
+enum TrayMode: String, CaseIterable { case compact, grid }
+enum Placement: String, CaseIterable { case pinned = "常驻", drawer = "收纳", excluded = "完全隐藏" }
+
+/// Stable identifiers keep order and exclusions independent of process IDs and runtime coordinates.
+final class TrayLayout: ObservableObject {
+    static let shared = TrayLayout()
+    private let defaults: UserDefaults
+    @Published var mode: TrayMode { didSet { defaults.set(mode.rawValue, forKey: "tray.mode") } }
+    @Published var includePinned: Bool { didSet { defaults.set(includePinned, forKey: "tray.includePinned") } }
+    @Published private(set) var mirrors: Set<String> {
+        didSet { defaults.set(mirrors.sorted(), forKey: "tray.pins") }
+    }
+    @Published private(set) var excluded: Set<String> {
+        didSet { defaults.set(excluded.sorted(), forKey: "tray.excluded") }
+    }
+    @Published private(set) var order: [String] {
+        didSet { defaults.set(order, forKey: "tray.order") }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        mode = TrayMode(rawValue: defaults.string(forKey: "tray.mode") ?? "") ?? .compact
+        includePinned = defaults.bool(forKey: "tray.includePinned")
+        mirrors = Set(defaults.stringArray(forKey: "tray.pins") ?? [])
+        excluded = Set(defaults.stringArray(forKey: "tray.excluded") ?? [])
+        order = defaults.stringArray(forKey: "tray.order") ?? []
+    }
+
+    func placement(id: String, behindDivider: Bool) -> Placement {
+        if !behindDivider || mirrors.contains(id) { return .pinned }
+        if excluded.contains(id) { return .excluded }
+        return .drawer
+    }
+
+    func setMirrored(_ id: String, _ enabled: Bool) {
+        if enabled { mirrors.insert(id); excluded.remove(id) } else { mirrors.remove(id) }
+    }
+
+    func setExcluded(_ id: String, _ hidden: Bool) {
+        if hidden { excluded.insert(id); mirrors.remove(id) } else { excluded.remove(id) }
+    }
+
+    func visible(id: String, behindDivider: Bool) -> Bool {
+        let zone = placement(id: id, behindDivider: behindDivider)
+        return zone != .excluded && (mode == .grid || includePinned || zone == .drawer)
+    }
+
+    func sorted<T: Identifiable>(_ items: [T]) -> [T] where T.ID == String {
+        let ranks = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        return items.sorted { ranks[$0.id, default: Int.max] < ranks[$1.id, default: Int.max] }
+    }
+
+    // Keep slots for items currently offline or filtered out. Both views share one sequence.
+    func move(_ id: String, to target: String, visible: [String]) {
+        guard id != target, let from = visible.firstIndex(of: id), let to = visible.firstIndex(of: target) else { return }
+        var reordered = visible
+        reordered.insert(reordered.remove(at: from), at: to)
+        var next = order
+        for key in visible where !next.contains(key) { next.append(key) }
+        let slots = Set(visible)
+        var iterator = reordered.makeIterator()
+        order = next.map { slots.contains($0) ? iterator.next() ?? $0 : $0 }
+    }
+
+    func resetOrder() { order = [] }
+}

@@ -9,8 +9,8 @@
 import Foundation
 
 enum Constant {
-    static let appName = "Hidden Bar"
-    static let launcherAppId = "com.dwarvesv.LauncherApplication"
+    static let appName = "Clean Tray"
+    static let launcherAppId = "io.github.KasparChen.CleanTray.launcher"
     
     static var isUsingLTRLanguage = false
 }

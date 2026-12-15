@@ -26,8 +26,7 @@ class Util {
     }
     
     static func showPrefWindow() {
-        let prefWindow = PreferencesWindowController.shared.window
-        prefWindow?.bringToFront()
+        Task { @MainActor in TraySettings.shared.open() }
     }
    
 }

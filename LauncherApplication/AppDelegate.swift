@@ -17,7 +17,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationDidFinishLaunching(_ aNotification: Notification) {
-        let mainAppIdentifier = "com.dwarvesv.minimalbar"
+        let mainAppIdentifier = "io.github.KasparChen.CleanTray"
         let runningApps = NSWorkspace.shared.runningApplications
         let isRunning = !runningApps.filter { $0.bundleIdentifier == mainAppIdentifier }.isEmpty
         
@@ -31,7 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             var components = path.pathComponents
             components.removeLast(3)
             components.append("MacOS")
-            let appName = "Hidden Bar"
+            let appName = "Clean Tray"
             components.append(appName) //main app name
             let newPath = NSString.path(withComponents: components)
             NSWorkspace.shared.launchApplication(newPath)

@@ -22,7 +22,7 @@ class StatusBarController {
     private var btnHiddenLength: CGFloat = 20
     private var btnHiddenCollapseLength: CGFloat = 2000
     
-    private var btnAlwaysHiddenLength: CGFloat = Preferences.alwaysHiddenSectionEnabled ? 20 : 0
+    private let btnAlwaysHiddenLength: CGFloat = 20
     private var btnAlwaysHiddenEnableExpandCollapseLength: CGFloat = Preferences.alwaysHiddenSectionEnabled ? 2000 : 0
     
     private let imgIconLine = NSImage(named:NSImage.Name("ic_line"))
@@ -59,7 +59,119 @@ class StatusBarController {
         }
     }
     
-    private var isToggle = false
+    private lazy var panel: TrayPanel = {
+        let panel = TrayPanel()
+        panel.onSelect = { [weak self] in self?.select($0) }
+        panel.onToggleBar = { [weak self] in self?.toggleInline() }
+        panel.onClose = { [weak self] in
+            self?.updateArrow()
+            self?.autoCollapseIfNeeded()
+        }
+        return panel
+    }()
+    private var pins = [String: NSStatusItem]()
+    private var pinnedItems = [String: TrayItem]()
+    private var pinTask: Task<Void, Never>?
+    private var pinTimer: Timer?
+
+    // An off-screen item may be under the camera after expansion. Pin its real status glyph
+    // without moving a different application or creating a second native copy of its menu.
+    func syncPins() {
+        pinTimer?.invalidate()
+        pinTask?.cancel()
+        let wanted = TrayLayout.shared.mirrors
+        for id in Array(pins.keys) where !wanted.contains(id) { removePin(id) }
+        guard !wanted.isEmpty else { return }
+        refreshPins()
+        pinTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refreshPins() }
+    }
+
+    private func removePin(_ id: String) {
+        if let item = pins.removeValue(forKey: id) { NSStatusBar.system.removeStatusItem(item) }
+        pinnedItems[id] = nil
+    }
+
+    private func refreshPins() {
+        guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
+            for id in Array(pins.keys) { removePin(id) }
+            return
+        }
+        guard let frames = geometry, !relocating, !revealing else { return }
+        let ltr = Constant.isUsingLTRLanguage
+        let wanted = TrayLayout.shared.mirrors
+        pinTask?.cancel()
+        pinTask = Task.detached(priority: .utility) { [weak self] in
+            let all = TrayItems.read(separator: frames.0, permanent: frames.1, ltr: ltr)
+            let entries = await TrayItems.capture(all.filter { wanted.contains($0.id) && $0.hidden && !$0.permanent })
+            await MainActor.run { [weak self] in
+                guard let self = self, !Task.isCancelled, !self.relocating, !self.revealing else { return }
+                for id in Array(self.pins.keys) where !entries.contains(where: { $0.id == id }) { self.removePin(id) }
+                for item in entries {
+                    guard let icon = item.icon else { continue }
+                    let status = self.pins[item.id] ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                    if self.pins[item.id] == nil {
+                        let name = "pin." + item.id
+                        let position = "NSStatusItem Preferred Position " + name
+                        UserDefaults.standard.register(defaults: [position: 230 + self.pins.count * 30])
+                        status.autosaveName = name
+                        self.pins[item.id] = status
+                    }
+                    self.pinnedItems[item.id] = item
+                    status.button?.target = self
+                    status.button?.action = #selector(self.pinPressed(_:))
+                    status.button?.imageScaling = .scaleProportionallyDown
+                    if let image = icon.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                        let height = min(44, image.height)
+                        let rect = CGRect(x: 0, y: (image.height - height) / 2, width: image.width, height: height)
+                        if let center = image.cropping(to: rect) {
+                            status.button?.image = NSImage(cgImage: center, size: NSSize(width: CGFloat(center.width) / 2,
+                                                                                      height: CGFloat(height) / 2))
+                        }
+                    }
+                    status.button?.toolTip = item.name
+                    status.button?.setAccessibilityLabel(item.name)
+                }
+            }
+        }
+    }
+
+    @objc private func pinPressed(_ sender: NSStatusBarButton) {
+        guard let id = pins.first(where: { $0.value.button === sender })?.key,
+              let item = pinnedItems[id], !relocating else { return }
+        panel.dismiss()
+        finishReveal()
+        select(item)
+    }
+
+    private var relocating = false
+    var geometry: (CGRect, CGRect?)? {
+        guard let frame = btnSeparate.button?.window?.frame else { return nil }
+        return (frame, btnAlwaysHidden?.button?.window?.frame)
+    }
+
+    @MainActor func relocate(_ item: TrayItem, pinned: Bool) async -> Bool {
+        guard !relocating else { return false }
+        panel.dismiss()
+        finishReveal()
+        timer?.invalidate()
+        relocating = true
+        let restore = isCollapsed
+        let arrowLength = btnExpandCollapse.length
+        // Temporarily free enough space for a source next to the camera housing.
+        btnExpandCollapse.length = 0
+        btnSeparate.length = 4
+        defer {
+            btnExpandCollapse.length = arrowLength
+            btnSeparate.length = btnHiddenLength
+            relocating = false
+            if restore { collapseMenuBar() } else { autoCollapseIfNeeded() }
+        }
+        try? await Task.sleep(nanoseconds: 240_000_000)
+        return await TrayPlacement.move(item, divider: btnSeparate, pinned: pinned)
+    }
+
+    private var revealing = false
+    private var selection: Task<Void, Never>?
     
     //MARK: - Methods
     init() {
@@ -68,7 +180,8 @@ class StatusBarController {
         setupAlwayHideStatusBar()
         NotificationCenter.default.addObserver(self, selector: #selector(handleScreenParametersChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: {
-            self.collapseMenuBar()
+            if !self.panel.isOpening && !self.relocating { self.collapseMenuBar() }
+            self.syncPins()
         })
         
         if Preferences.areSeparatorsHidden {hideSeparators()}
@@ -80,7 +193,12 @@ class StatusBarController {
     }
     
     @objc private func handleScreenParametersChanged() {
+        panel.dismiss()
+        finishReveal()
+        let collapsed = isCollapsed
         updateCollapsedLengths()
+        if collapsed { btnSeparate.length = btnHiddenCollapseLength }
+        if Preferences.areSeparatorsHidden { hideSeparators() }
     }
     
     private func updateCollapsedLengths() {
@@ -96,13 +214,14 @@ class StatusBarController {
         if let button = btnSeparate.button {
             button.image = self.imgIconLine
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(updateAutoHide), name: .prefsChanged, object: nil)
         let menu = self.getContextMenu()
         btnSeparate.menu = menu
 
         updateAutoCollapseMenuTitle()
         
         if let button = btnExpandCollapse.button {
-            button.image = Assets.collapseImage
+            updateArrow()
             button.target = self
             
             button.action = #selector(self.btnExpandCollapsePressed(sender:))
@@ -114,19 +233,89 @@ class StatusBarController {
     }
     
     @objc func btnExpandCollapsePressed(sender: NSStatusBarButton) {
-        if let event = NSApp.currentEvent {
-            
-            let isOptionKeyPressed = event.modifierFlags.contains(NSEvent.ModifierFlags.option)
-            
-            if event.type == NSEvent.EventType.leftMouseUp && !isOptionKeyPressed{
-                self.expandCollapseIfNeeded()
-            } else {
-                self.showHideSeparatorsAndAlwayHideArea()
+        guard !relocating else { return }
+        guard let event = NSApp.currentEvent else { togglePanel(); return }
+        if event.type == .rightMouseUp {
+            panel.dismiss()
+            finishReveal()
+            let menu = getContextMenu()
+            menu.addItem(NSMenuItem.separator())
+            let edit = menu.addItem(withTitle: "切换分隔线", action: #selector(showHideSeparatorsAndAlwayHideArea), keyEquivalent: "")
+            edit.target = self
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 3), in: sender)
+        } else if event.modifierFlags.contains(.option) {
+            panel.dismiss()
+            toggleInline()
+        } else {
+            togglePanel()
+        }
+    }
+
+    private func updateArrow() {
+        let symbol = panel.isOpening ? "chevron.up" : "chevron.down"
+        btnExpandCollapse.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "菜单栏")
+        btnExpandCollapse.button?.toolTip = "菜单栏 · ⌥ 点击切换横向展开 · 右键打开设置菜单"
+    }
+
+    func togglePanel() {
+        guard !relocating else { return }
+        if panel.isOpening { panel.dismiss(); return }
+        finishReveal()
+        showPanel()
+    }
+
+    private func showPanel(error: String? = nil) {
+        guard let button = btnExpandCollapse.button, let separator = btnSeparate.button?.window?.frame else { return }
+        timer?.invalidate()
+        panel.show(from: button, separator: separator, permanent: btnAlwaysHidden?.button?.window?.frame, error: error)
+        updateArrow()
+    }
+
+    private func select(_ item: TrayItem) {
+        guard let screen = btnExpandCollapse.button?.window?.screen,
+              let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
+        let bounds = CGDisplayBounds(display)
+        let needsSpace = item.hidden && isCollapsed
+        timer?.invalidate()
+        if needsSpace {
+            revealing = true
+            btnSeparate.length = btnHiddenLength
+        }
+        selection = Task.detached(priority: .userInitiated) { [weak self] in
+            let before = TrayItems.openWindows(of: item.pid, screen: bounds)
+            let result = await TrayItems.press(item, screen: bounds, waitForLayout: needsSpace)
+            var opened = false
+            // Native menus can block AXPress. Observe the result without issuing a second click.
+            if (needsSpace && result == .success) || result == .cannotComplete {
+                for attempt in 0..<240 {
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                    if Task.isCancelled { return }
+                    if !TrayItems.openWindows(of: item.pid, screen: bounds).isSubset(of: before) {
+                        opened = true
+                        if !needsSpace { break }
+                    } else if opened || attempt >= 4 { break }
+                }
+            }
+            let failed = result != .success && !opened
+            await MainActor.run { [weak self] in
+                guard let self = self, !Task.isCancelled else { return }
+                self.finishReveal()
+                if failed {
+                    self.showPanel(error: "未能确认「\(item.caption)」已打开。可按住 ⌥ 点箭头展开菜单栏，再按住 ⌘ 拖动图标调整位置。")
+                }
             }
         }
     }
-    
-    func showHideSeparatorsAndAlwayHideArea() {
+
+    private func finishReveal() {
+        selection?.cancel()
+        selection = nil
+        guard revealing else { autoCollapseIfNeeded(); return }
+        revealing = false
+        collapseMenuBar()
+    }
+
+    @objc func showHideSeparatorsAndAlwayHideArea() {
         Preferences.areSeparatorsHidden ? self.showSeparators() : self.hideSeparators()
         
         if self.isCollapsed {self.expandMenubar()}
@@ -152,16 +341,11 @@ class StatusBarController {
         self.btnAlwaysHidden?.length = self.btnAlwaysHiddenEnableExpandCollapseLength
     }
     
-    func expandCollapseIfNeeded() {
-        //prevented rapid click cause icon show many in Dock
-        if isToggle {return}
-        isToggle = true
-        self.isCollapsed ? self.expandMenubar() : self.collapseMenuBar()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.isToggle = false
-        }
+    private func toggleInline() {
+        finishReveal()
+        isCollapsed ? expandMenubar() : collapseMenuBar()
     }
-    
+
     private func collapseMenuBar() {
         guard self.isBtnSeparateValidPosition && !self.isCollapsed else {
             autoCollapseIfNeeded()
@@ -169,9 +353,7 @@ class StatusBarController {
         }
         
         btnSeparate.length = self.btnHiddenCollapseLength
-        if let button = btnExpandCollapse.button {
-            button.image = Assets.expandImage
-        }
+        updateArrow()
         if Preferences.useFullStatusBarOnExpandEnabled {
             NSApp.setActivationPolicy(.accessory)
             NSApp.deactivate()
@@ -180,9 +362,7 @@ class StatusBarController {
     private func expandMenubar() {
         guard self.isCollapsed else {return}
         btnSeparate.length = btnHiddenLength
-        if let button = btnExpandCollapse.button {
-            button.image = Assets.collapseImage
-        }
+        updateArrow()
         autoCollapseIfNeeded()
         
         if Preferences.useFullStatusBarOnExpandEnabled {
@@ -193,7 +373,7 @@ class StatusBarController {
     }
     
     private func autoCollapseIfNeeded() {
-        guard Preferences.isAutoHide else {return}
+        guard !relocating && !panel.isOpening && Preferences.isAutoHide else {return}
         guard !isCollapsed else { return }
         
         startTimerToAutoHide()
@@ -217,10 +397,9 @@ class StatusBarController {
         prefItem.target = self
         menu.addItem(prefItem)
         
-        let toggleAutoHideItem = NSMenuItem(title: "Toggle Auto Collapse".localized, action: #selector(toggleAutoHide), keyEquivalent: "t")
+        let toggleAutoHideItem = NSMenuItem(title: Preferences.isAutoHide ? "Disable Auto Collapse".localized : "Enable Auto Collapse".localized, action: #selector(toggleAutoHide), keyEquivalent: "t")
         toggleAutoHideItem.target = self
         toggleAutoHideItem.tag = 1
-        NotificationCenter.default.addObserver(self, selector: #selector(updateAutoHide), name: .prefsChanged, object: nil)
         menu.addItem(toggleAutoHideItem)
 
         menu.addItem(NSMenuItem.separator())
@@ -272,6 +451,7 @@ extension StatusBarController {
                 button.appearsDisabled = true
             }
             self.btnAlwaysHidden?.autosaveName = "hiddenbar_terminate"
+            if Preferences.areSeparatorsHidden { hideSeparators() }
         } else {
             if let existing = self.btnAlwaysHidden {
                 NSStatusBar.system.removeStatusItem(existing)
