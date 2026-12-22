@@ -27,6 +27,10 @@ import AppKit
     
     private let imgIconLine = NSImage(named:NSImage.Name("ic_line"))
     
+    private var canManage: Bool {
+        TrayCatalog.accessIssue == nil
+    }
+
     private var isCollapsed: Bool {
         return self.btnSeparate.length == self.btnHiddenCollapseLength
     }
@@ -64,22 +68,50 @@ import AppKit
         panel.onSelect = { [weak self] in self?.select($0) }
         panel.onClose = { [weak self] in
             self?.updateArrow()
+            self?.updateRefreshTimer()
             self?.autoCollapseIfNeeded()
         }
         return panel
     }()
-    // Pins and the arrow share one status item. AppKit can no longer place each pin
-    // at a different, historical NSStatusItem autosave position.
+    // A fixed-width arrow remains reachable even during a sudden menu bar reflow.
+    // Pins share one secondary window, so AppKit cannot reorder them individually.
+    private var pinGroup: NSStatusItem?
     private var pinButtons: [NSButton] = []
     private var displayed: [TrayItem] = []
     private var arrow = ArrowView()
     private var frameWork: DispatchWorkItem?
     private var renderedEdge: CGFloat?
     private var renderedSafeEdge: CGFloat?
-    private var lowestEdge: CGFloat?
     private var pinCeiling: CGFloat = .greatestFiniteMagnitude
+    private var blockedEdge: CGFloat?
     private var verifyWork: DispatchWorkItem?
     private var needsPinSync = false
+    private var refreshTimer: Timer?
+    private var hasOverflow = false
+
+    // No background snapshots when both the drawer and the managed pins are absent.
+    private func updateRefreshTimer() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        guard !relocating, !revealing, !arranging, TrayCatalog.shared.issue == nil,
+              panel.isOpening || !displayed.isEmpty || hasOverflow, TrayItems.sessionActive else { return }
+        let interval: TimeInterval = panel.isOpening ? 5 : 15
+        let timer = Timer(timeInterval: interval, target: self, selector: #selector(updateVisibleIcons),
+                          userInfo: nil, repeats: false)
+        timer.tolerance = interval / 5
+        RunLoop.main.add(timer, forMode: .default)
+        refreshTimer = timer
+    }
+
+    @objc private func updateVisibleIcons() {
+        defer { updateRefreshTimer() }
+        guard !relocating, !revealing, !arranging, selection == nil, TrayCatalog.shared.issue == nil,
+              TrayItems.sessionActive, NSEvent.pressedMouseButtons == 0,
+              let frames = geometry else { return }
+        if panel.isOpening { TrayCatalog.shared.refresh(frames, scope: .drawer, automatic: true) }
+        else if !displayed.isEmpty { TrayCatalog.shared.refresh(frames, scope: .pins, automatic: true) }
+        else if hasOverflow { positionChanged() }
+    }
 
     private final class ArrowView: NSImageView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -92,15 +124,26 @@ import AppKit
         let area = ltr ? screen.auxiliaryTopRightArea : screen.auxiliaryTopLeftArea
         let safe = ltr ? (area?.minX ?? screen.frame.midX) : -(area?.maxX ?? screen.frame.midX)
         let actual = ltr ? window.frame.maxX : -window.frame.minX
-        guard area != nil else { return (actual, safe) }
-        // On notched screens Control Center can swap a 48pt indicator to the other
-        // side of our item. Keep that space available even when the indicator goes away.
-        // Never expand in response to a displacement caused by our own resize.
-        let maximum = ltr ? screen.frame.maxX : -screen.frame.minX
-        let expected = maximum - CGFloat(min(532, Int(screen.frame.width * 0.362))) + 20
-        let cap = abs(expected - actual) < 60 ? expected - 48 : actual - 48
-        if actual >= safe + 32 { lowestEdge = min(lowestEdge ?? actual, actual) }
-        return (min(lowestEdge ?? actual, actual, cap), safe)
+        guard !TrayLayout.shared.mirrors.isEmpty,
+              let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+              let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+        else { return (actual, safe) }
+        let bounds = CGDisplayBounds(display)
+        // Immediately after a menu closes, WindowServer may still report the
+        // temporarily revealed originals as visible until the next layout pass.
+        let managed = Set(TrayCatalog.shared.items.filter(\.hidden).map(\.windowID))
+        let others = windows.compactMap { info -> CGRect? in
+            guard info[kCGWindowOwnerPID as String] as? pid_t != getpid(),
+                  let id = info[kCGWindowNumber as String] as? CGWindowID, !managed.contains(id),
+                  info[kCGWindowLayer as String] as? Int32 == CGWindowLevelForKey(.statusWindow),
+                  let dict = info[kCGWindowBounds as String] as? [String:Any],
+                  let frame = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                  abs(frame.minY - bounds.minY) <= 2, frame.height <= 64,
+                  frame.width > 0, bounds.contains(CGPoint(x: frame.midX, y: frame.midY)),
+                  (ltr ? frame.midX : -frame.midX) >= safe else { return nil }
+            return frame
+        }
+        return (TrayLayout.availableEdge(arrow: window.frame, neighbours: others, ltr: ltr), safe)
     }
 
     @objc private func positionChanged() {
@@ -108,7 +151,12 @@ import AppKit
         let work = DispatchWorkItem { [weak self] in
             guard let self = self, let (edge, safe) = self.safeEdges(),
                   self.renderedEdge != edge || self.renderedSafeEdge != safe else { return }
+            if self.renderedSafeEdge != safe || (self.blockedEdge.map { edge > $0 + 12 } ?? false) {
+                self.blockedEdge = nil
+                self.pinCeiling = .greatestFiniteMagnitude
+            }
             self.syncPins()
+            self.panel.redraw()
         }
         frameWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
@@ -120,41 +168,88 @@ import AppKit
         verifyWork?.cancel()
         guard !displayed.isEmpty else { return }
         let check = DispatchWorkItem { [weak self] in
-            guard let self = self, let window = self.btnExpandCollapse.button?.window,
-                  !self.displayed.isEmpty, !self.relocating, !self.revealing, !self.arranging,
-                  let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber))
-                    as? [[String: Any]], info.first?[kCGWindowIsOnscreen as String] as? Bool != true else { return }
-            self.pinCeiling = max(0, self.btnExpandCollapse.length - 16 - 16)
+            guard let self = self, let group = self.pinGroup, let window = group.button?.window,
+                  let anchor = self.btnExpandCollapse.button?.window,
+                  !self.displayed.isEmpty, !self.relocating, !self.revealing, !self.arranging else { return }
+            let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber)) as? [[String: Any]]
+            let inside = Constant.isUsingLTRLanguage ? window.frame.maxX <= anchor.frame.minX + 1 :
+                window.frame.minX >= anchor.frame.maxX - 1
+            guard !inside || info?.first?[kCGWindowIsOnscreen as String] as? Bool != true else { return }
+            // Removing a misplaced group moves the arrow back by the group's own
+            // width. That alone must not count as new external capacity.
+            let edge = self.renderedEdge ?? 0
+            self.blockedEdge = inside ? edge : edge + window.frame.width
+            self.pinCeiling = inside ? max(0, group.length - 16) : 0
             self.syncPins()
+            self.panel.redraw()
         }
         verifyWork = check
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: check)
     }
 
+    @objc private func groupMoved() {
+        positionChanged()
+        verifyVisibility()
+    }
+
+    private func removePinGroup() {
+        verifyWork?.cancel()
+        guard let group = pinGroup else { return }
+        pinGroup = nil
+        if let window = group.button?.window {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: window)
+        }
+        group.autosaveName = nil
+        NSStatusBar.system.removeStatusItem(group)
+    }
+
+    private func pinContainer(width: CGFloat) -> NSStatusBarButton? {
+        if pinGroup == nil {
+            let defaults = UserDefaults.standard
+            let arrowPosition = defaults.double(forKey: "NSStatusItem Preferred Position hiddenbar_expandcollapse")
+            let dividerPosition = defaults.double(forKey: "NSStatusItem Preferred Position hiddenbar_separate")
+            let name = "clean_tray_pin_group"
+            defaults.register(defaults: ["NSStatusItem Preferred Position " + name: (arrowPosition + dividerPosition) / 2])
+            let group = NSStatusBar.system.statusItem(withLength: width)
+            group.autosaveName = NSStatusItem.AutosaveName(name)
+            group.button?.title = ""
+            group.button?.setAccessibilityLabel(L10n.tr("statusbar.pins.a11y", fallback: "Clean Tray Pinned"))
+            pinGroup = group
+            if let window = group.button?.window {
+                NotificationCenter.default.addObserver(self, selector: #selector(groupMoved),
+                    name: NSWindow.didMoveNotification, object: window)
+            }
+        }
+        if pinGroup?.length != width { pinGroup?.length = width }
+        return pinGroup?.button
+    }
+
     func syncPins() {
         guard !relocating, !revealing, !arranging else { needsPinSync = true; return }
         needsPinSync = false
-        guard let button = btnExpandCollapse.button, let (edge, safe) = safeEdges() else { return }
+        guard let (edge, safe) = safeEdges() else { return }
         let layout = TrayLayout.shared
         let candidates = layout.sorted(TrayCatalog.shared.items.filter {
-            $0.hidden && !$0.permanent && layout.mirrors.contains($0.id)
+            $0.hidden && !$0.permanent && $0.icon != nil && layout.mirrors.contains($0.id) && !layout.excluded.contains($0.id)
         })
-        let budget = min(pinCeiling, TrayLayout.pinBudget(edge: edge, safeEdge: safe))
-        let widths = candidates.map { min(max(24, budget), min(116, max(24, $0.width.rounded() - 10))) }
+        let budget = min(pinCeiling, TrayLayout.groupBudget(edge: edge, safeEdge: safe))
+        let widths = candidates.map { min(max(22, budget), min(116, max(22, $0.width.rounded() - 10))) }
         let count = TrayLayout.fit(widths, budget: budget)
         renderedEdge = edge
         renderedSafeEdge = safe
+        hasOverflow = count < candidates.count
         displayed = Array(candidates.prefix(count))
         let ids = Set(displayed.map(\.id))
         if layout.displayedPins != ids { layout.displayedPins = ids }
-        let total = widths.prefix(count).reduce(0, +)
-        if btnExpandCollapse.length != 16 + total { btnExpandCollapse.length = 16 + total }
+        let total = widths.prefix(displayed.count).reduce(0, +)
         for old in pinButtons { old.removeFromSuperview() }
         pinButtons.removeAll()
-        let ltr = Constant.isUsingLTRLanguage
-        arrow.frame = NSRect(x: ltr ? total : 0, y: 0, width: 16, height: button.bounds.height)
-        arrow.autoresizingMask = [.height]
-        var x: CGFloat = ltr ? 0 : 16
+        guard total > 0, let button = pinContainer(width: total) else {
+            removePinGroup()
+            updateRefreshTimer()
+            return
+        }
+        var x: CGFloat = 0
         for (index, item) in displayed.enumerated() {
             let pin = NSButton(frame: NSRect(x: x, y: 0, width: widths[index], height: button.bounds.height))
             pin.autoresizingMask = [.height]
@@ -166,16 +261,13 @@ import AppKit
             pin.title = ""
             if let image = item.icon, let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                 let h = min(44, bitmap.height)
-                let w = min(bitmap.width, max(Int(widths[index] * 2), bitmap.width - 28))
+                let w = min(bitmap.width, max(Int(widths[index] * 2), bitmap.width - 12))
                 let rect = CGRect(x: (bitmap.width - w) / 2, y: (bitmap.height - h) / 2, width: w, height: h)
                 if let cropped = bitmap.cropping(to: rect) {
                     pin.image = NSImage(cgImage: cropped, size: NSSize(width: CGFloat(w) / 2, height: CGFloat(h) / 2))
                     pin.imagePosition = .imageOnly
                     pin.imageScaling = .scaleProportionallyDown
                 }
-            } else {
-                pin.title = widths[index] < 44 ? String(item.caption.prefix(2)) : item.caption
-                pin.font = .systemFont(ofSize: 12)
             }
             pin.toolTip = item.name
             pin.setAccessibilityLabel(item.name)
@@ -184,6 +276,7 @@ import AppKit
             x += widths[index]
         }
         verifyVisibility()
+        updateRefreshTimer()
     }
 
     @objc private func pinPressed(_ sender: NSButton) {
@@ -194,9 +287,11 @@ import AppKit
         select(item)
     }
 
-    private func refreshMetadata() {
+    private var resumeCollapse = true
+
+    private func refreshDrawer() {
         guard let geometry = geometry, !relocating, !revealing, !panel.isOpening else { return }
-        TrayCatalog.shared.refresh(geometry, scope: .metadata)
+        TrayCatalog.shared.refresh(geometry, scope: .drawer, force: true)
     }
 
     @objc private func applicationsChanged() {
@@ -205,7 +300,13 @@ import AppKit
     }
 
     @objc private func refreshAfterLaunch() {
-        if !TrayLayout.shared.mirrors.isEmpty { refreshMetadata() }
+        guard let frames = geometry, !relocating, !revealing, !arranging, TrayItems.sessionActive,
+              TrayCatalog.shared.issue == nil else { return }
+        if TraySettings.shared.isEditing { TraySettings.shared.refreshIfChanged() }
+        else if panel.isOpening { TrayCatalog.shared.refresh(frames, scope: .drawer, force: true, automatic: true) }
+        else if !TrayLayout.shared.mirrors.isEmpty && TrayCatalog.shared.issue == nil {
+            TrayCatalog.shared.refresh(frames, scope: .pins, automatic: true)
+        }
     }
 
     private var relocating = false
@@ -215,7 +316,7 @@ import AppKit
     }
 
     @MainActor func relocate(_ item: TrayItem, pinned: Bool) async -> Bool {
-        guard !relocating && !arranging else { return false }
+        guard !relocating && !arranging, TrayItems.sessionActive, TrayCatalog.shared.checkAccess() else { return false }
         panel.dismiss()
         finishReveal()
         timer?.invalidate()
@@ -243,21 +344,41 @@ import AppKit
         setupAlwayHideStatusBar()
         NotificationCenter.default.addObserver(self, selector: #selector(handleScreenParametersChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         TrayCatalog.shared.updated = { [weak self] in
-            self?.syncPins()
-            self?.panel.redraw()
+            guard let self = self else { return }
+            if TrayCatalog.shared.issue != nil {
+                if self.isCollapsed {
+                    self.resumeCollapse = true
+                    self.btnSeparate.length = self.btnHiddenLength
+                }
+                self.btnAlwaysHidden?.length = self.btnAlwaysHiddenLength
+            } else if self.resumeCollapse && !self.revealing && !self.relocating && !self.arranging {
+                self.resumeCollapse = false
+                if Preferences.areSeparatorsHidden { self.hideSeparators() }
+                self.collapseMenuBar()
+            }
+            self.syncPins()
+            self.panel.redraw()
         }
         TrayLayout.shared.changed = { [weak self] in
             DispatchQueue.main.async { self?.syncPins() }
         }
         let notifications = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            notifications.addObserver(self, selector: #selector(resumeVisibleUpdates), name: name, object: nil)
+        }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             notifications.addObserver(self, selector: #selector(applicationsChanged), name: name, object: nil)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
             guard let self = self, !self.relocating else { return }
-            if !self.panel.isOpening { self.collapseMenuBar() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.refreshMetadata() }
+            if !self.arranging && !self.revealing { self.collapseMenuBar() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                guard let frames = self.geometry, !self.panel.isOpening, !self.arranging,
+                      !self.relocating, !self.revealing else { return }
+                TrayCatalog.shared.refresh(frames, scope: .drawer)
+            }
         }
+        collapseMenuBar()
         if Preferences.areSeparatorsHidden {hideSeparators()}
         autoCollapseIfNeeded()
     }
@@ -267,14 +388,19 @@ import AppKit
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
     
+    @objc private func resumeVisibleUpdates() {
+        updateRefreshTimer()
+        positionChanged()
+        if TrayItems.sessionActive && TrayCatalog.shared.issue == TrayCatalog.lockedIssue { refreshDrawer() }
+    }
+
     @objc private func handleScreenParametersChanged() {
         panel.dismiss()
         finishReveal()
-        lowestEdge = nil
         pinCeiling = .greatestFiniteMagnitude
         let collapsed = isCollapsed
         updateCollapsedLengths()
-        if collapsed { btnSeparate.length = btnHiddenCollapseLength }
+        if collapsed { btnSeparate.length = canManage ? btnHiddenCollapseLength : btnHiddenLength }
         positionChanged()
         if Preferences.areSeparatorsHidden { hideSeparators() }
     }
@@ -293,6 +419,7 @@ import AppKit
             button.image = self.imgIconLine
         }
         NotificationCenter.default.addObserver(self, selector: #selector(updateAutoHide), name: .prefsChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshLocalizedUI), name: L10n.languageChangedNotification, object: nil)
         let menu = self.getContextMenu()
         btnSeparate.menu = menu
 
@@ -300,6 +427,8 @@ import AppKit
         
         if let button = btnExpandCollapse.button {
             button.title = ""
+            arrow.frame = NSRect(x: 0, y: 0, width: 16, height: button.bounds.height)
+            arrow.autoresizingMask = [.height]
             button.addSubview(arrow)
             button.setAccessibilityLabel("Clean Tray")
             if let window = button.window {
@@ -338,7 +467,9 @@ import AppKit
     private func updateArrow() {
         let symbol = panel.isOpening ? "chevron.up" : "chevron.down"
         arrow.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Clean Tray")
-        btnExpandCollapse.button?.toolTip = "菜单栏 · ⌥ 点击切换横向展开 · 右键打开设置"
+        btnExpandCollapse.button?.toolTip = arranging
+            ? L10n.tr("statusbar.arranging.tooltip")
+            : L10n.tr("statusbar.arrow.tooltip")
     }
 
     func togglePanel() {
@@ -352,46 +483,50 @@ import AppKit
     private func showPanel(error: String? = nil) {
         guard let button = btnExpandCollapse.button, let frames = geometry else { return }
         timer?.invalidate()
-        if (!AXIsProcessTrusted() || !TrayLayout.shared.useImages || !CGPreflightScreenCaptureAccess()) &&
-            TrayCatalog.shared.items.contains(where: { $0.icon != nil }) {
-            TrayCatalog.shared.clearImages()
-        }
-        panel.show(from: button, error: error)
         if error == nil { TrayCatalog.shared.refresh(frames, scope: .drawer) }
+        panel.show(from: button, error: error)
         updateArrow()
+        updateRefreshTimer()
     }
 
     private func select(_ item: TrayItem) {
         guard let screen = btnExpandCollapse.button?.window?.screen,
               let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return }
         let bounds = CGDisplayBounds(display)
+        guard TrayCatalog.shared.checkAccess(), !TrayLayout.shared.excluded.contains(item.id) else { return }
         let needsSpace = item.hidden && isCollapsed
         timer?.invalidate()
         if needsSpace {
             revealing = true
-            btnSeparate.length = btnHiddenLength
+            TrayCatalog.shared.setMenuTracking(true)
+            // Yield the space occupied by our mirrored buttons to the real item.
+            removePinGroup()
+            needsPinSync = true
+            btnSeparate.length = 1
         }
         selection = Task.detached(priority: .userInitiated) { [weak self] in
             let before = TrayItems.openWindows(of: item.pid, screen: bounds)
-            let result = await TrayItems.press(item, screen: bounds, waitForLayout: needsSpace)
+            // AXPress can block for as long as the native menu tracks the pointer.
+            // Observe concurrently so a short-lived menu is not mistaken for a failed press.
+            async let action = TrayItems.press(item, screen: bounds, waitForLayout: needsSpace)
             var opened = false
-            // Native menus can block AXPress. Observe the result without issuing a second click.
-            if (needsSpace && result == .success) || result == .cannotComplete {
-                for attempt in 0..<240 {
-                    try? await Task.sleep(nanoseconds: 200_000_000)
-                    if Task.isCancelled { return }
-                    if !TrayItems.openWindows(of: item.pid, screen: bounds).isSubset(of: before) {
-                        opened = true
-                        if !needsSpace { break }
-                    } else if opened || attempt >= 4 { break }
-                }
+            var attempts = 0
+            while !Task.isCancelled && TrayItems.sessionActive {
+                try? await Task.sleep(nanoseconds: opened ? 250_000_000 : 60_000_000)
+                guard !Task.isCancelled else { return }
+                if !TrayItems.openWindows(of: item.pid, screen: bounds).isSubset(of: before) {
+                    opened = true
+                    if !needsSpace { break }
+                } else if opened || attempts >= 24 { break }
+                attempts += 1
             }
-            let failed = result != .success && !opened
+            _ = await action
+            let failed = !opened
             await MainActor.run { [weak self] in
                 guard let self = self, !Task.isCancelled else { return }
                 self.finishReveal()
-                if failed {
-                    self.showPanel(error: "未能确认「\(item.caption)」已打开。可按住 ⌥ 点箭头展开菜单栏，再按住 ⌘ 拖动图标调整位置。")
+                if failed && TrayItems.sessionActive {
+                    self.showPanel(error: L10n.format("statusbar.select_failed", item.caption))
                 }
             }
         }
@@ -400,10 +535,20 @@ import AppKit
     private func finishReveal() {
         selection?.cancel()
         selection = nil
-        defer { if needsPinSync { syncPins() } }
+        defer { if needsPinSync { syncPins() } else { updateRefreshTimer() } }
         guard revealing else { autoCollapseIfNeeded(); return }
         revealing = false
+        TrayCatalog.shared.setMenuTracking(false)
+        btnSeparate.length = btnHiddenLength
         collapseMenuBar()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            guard let self = self, self.isCollapsed, !self.revealing, !self.relocating,
+                  !self.arranging, TrayItems.sessionActive else { return }
+            self.syncPins()
+            if !TrayLayout.shared.mirrors.isEmpty, !self.panel.isOpening, let frames = self.geometry {
+                TrayCatalog.shared.refresh(frames, scope: .pins, automatic: true)
+            }
+        }
     }
 
     private func showSeparators() {
@@ -416,6 +561,10 @@ import AppKit
     }
     
     private func hideSeparators() {
+        guard canManage, TrayCatalog.shared.issue == nil else {
+            btnAlwaysHidden?.length = btnAlwaysHiddenLength
+            return
+        }
         guard self.isBtnAlwaysHiddenValidPosition else {return}
         
         Preferences.areSeparatorsHidden = true
@@ -433,7 +582,7 @@ import AppKit
         if Preferences.alwaysHiddenSectionEnabled { showSeparators() }
         if isCollapsed { expandMenubar() }
         timer?.invalidate()
-        btnExpandCollapse.button?.toolTip = "按住 ⌘ 拖动。竖线左边收纳、右边常驻。点箭头结束整理。"
+        btnExpandCollapse.button?.toolTip = L10n.tr("statusbar.arranging.tooltip")
         arranging = true
     }
 
@@ -443,16 +592,18 @@ import AppKit
         if needsPinSync { syncPins() }
         if Preferences.alwaysHiddenSectionEnabled { hideSeparators() }
         collapseMenuBar()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.refreshMetadata() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.refreshDrawer() }
     }
 
     @objc func toggleInline() {
         if arranging { endArranging(); return }
         finishReveal()
+        resumeCollapse = false
         isCollapsed ? expandMenubar() : collapseMenuBar()
     }
 
     private func collapseMenuBar() {
+        guard canManage, TrayCatalog.shared.issue == nil else { timer?.invalidate(); return }
         guard self.isBtnSeparateValidPosition && !self.isCollapsed else {
             autoCollapseIfNeeded()
             return
@@ -479,7 +630,7 @@ import AppKit
     }
     
     private func autoCollapseIfNeeded() {
-        guard !arranging && !relocating && !panel.isOpening && Preferences.isAutoHide else {return}
+        guard !arranging && !relocating && !revealing && !panel.isOpening && Preferences.isAutoHide else {return}
         guard !isCollapsed else { return }
         
         startTimerToAutoHide()
@@ -499,9 +650,9 @@ import AppKit
     private func getContextMenu() -> NSMenu {
         let menu = NSMenu()
         
-        let prefs = menu.addItem(withTitle: "Clean Tray 设置…", action: #selector(openPreferenceViewControllerIfNeeded), keyEquivalent: ",")
+        let prefs = menu.addItem(withTitle: L10n.tr("statusbar.menu.settings"), action: #selector(openPreferenceViewControllerIfNeeded), keyEquivalent: ",")
         prefs.target = self
-        let arrange = menu.addItem(withTitle: "在菜单栏整理图标", action: #selector(toggleInline), keyEquivalent: "")
+        let arrange = menu.addItem(withTitle: L10n.tr("statusbar.menu.arrange"), action: #selector(toggleInline), keyEquivalent: "")
         arrange.target = self
 
         let toggleAutoHideItem = NSMenuItem(title: Preferences.isAutoHide ? "Disable Auto Collapse".localized : "Enable Auto Collapse".localized, action: #selector(toggleAutoHide), keyEquivalent: "t")
@@ -513,6 +664,12 @@ import AppKit
         menu.addItem(NSMenuItem(title: "Quit".localized, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         
         return menu
+    }
+
+    @objc private func refreshLocalizedUI() {
+        btnSeparate.menu = getContextMenu()
+        pinGroup?.button?.setAccessibilityLabel(L10n.tr("statusbar.pins.a11y", fallback: "Clean Tray Pinned"))
+        updateArrow()
     }
     
     private func updateAutoCollapseMenuTitle() {

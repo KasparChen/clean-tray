@@ -1,12 +1,10 @@
 /* 
   Localizable.strings
-  Hidden Bar
-
-  Created by Licardo on 2020/3/9.
-  Copyright © 2020 Dwarves Foundation. All rights reserved.
+  Clean Tray (Simplified Chinese)
 */
 
-"Preferences..." = "偏好设置...";
+/* Legacy & Context Menu */
+"Preferences..." = "偏好设置…";
 "Toggle Auto Collapse" = "切换自动折叠";
 "Enable Auto Collapse" = "开启自动折叠";
 "Disable Auto Collapse" = "关闭自动折叠";
@@ -23,3 +21,145 @@
 （再次右键单击 “>” 按钮恢复显示 “持续隐藏区域” 中的图标。）
 祝您使用愉快 😉!
 ";
+
+/* Settings Window & Sidebar */
+"settings.window.title" = "Clean Tray 设置";
+"settings.nav.menubar" = "菜单栏编排";
+"settings.nav.panel" = "面板与行为";
+"settings.nav.general" = "常规与系统";
+"settings.health.ready" = "系统权限正常";
+"settings.health.action" = "需要开启权限";
+"settings.action.quit" = "退出 Clean Tray";
+
+/* Tab 1: Menu Bar Layout */
+"settings.menubar.title" = "菜单栏编排";
+"settings.menubar.subtitle" = "拖动图标调序或跨区移动，所见即所得";
+"settings.menubar.arrange" = "整理菜单栏";
+"settings.menubar.arrange.help" = "暂时展开屏幕顶部的图标。按住 ⌘ 拖过竖线，左边收纳，右边常驻。";
+"settings.menubar.reset" = "重置排序";
+"settings.menubar.refresh.help" = "刷新图标";
+
+"settings.lane.pinned" = "常驻";
+"settings.lane.pinned.desc" = "始终显示在菜单栏，空间不足时自动溢入面板";
+"settings.lane.pinned.empty" = "拖动图标到此常驻";
+"settings.lane.drawer" = "收纳";
+"settings.lane.drawer.desc" = "单行横向条";
+"settings.lane.drawer.desc.compact" = "单行横向条";
+"settings.lane.drawer.desc.grid" = "5 列矩阵，位置一一对应";
+"settings.lane.drawer.plus_pinned" = "+%d 常驻";
+"settings.lane.drawer.empty" = "收纳区为空，可将常驻或隐藏项拖入";
+"settings.lane.excluded" = "完全隐藏";
+"settings.lane.excluded.desc" = "不显示在菜单栏与面板中";
+"settings.lane.excluded.empty" = "拖动不需要日常看到的图标到此";
+"settings.lane.system" = "系统栏";
+"settings.lane.system.desc" = "位于分隔线右侧的原生图标";
+"settings.lane.system.readonly" = "只读 · 不进面板";
+
+"settings.status.synced" = "菜单栏图标已同步，拖拽立即生效，右键图标可快速移区。";
+"settings.status.overflow" = "常驻区放不下的 %d 项已移至下拉面板。";
+"settings.status.missed" = "%d 项未能刷新。";
+"settings.msg.permanent" = "此项在永久隐藏区。点“整理菜单栏”，按住 ⌘ 把它拖回右侧。";
+"settings.msg.relocate_failed" = "macOS 没有移动「%@」。点“整理菜单栏”试试 ⌘ 拖动。时钟等系统项可能固定。";
+"settings.msg.system_readonly" = "系统栏由 macOS 管理且不会进入收纳面板；按住 ⌘ 直接在顶部菜单栏拖动。";
+"settings.msg.moved" = "已将「%@」移至%@。";
+"settings.msg.reordered" = "已调整「%@」在%@中的位置。";
+"settings.ctx.move_to" = "移至%@";
+
+/* Issue / Permission Recovery Cards */
+"settings.issue.ax.title" = "需要辅助功能权限";
+"settings.issue.ax.desc" = "辅助功能用于打开图标对应的原生菜单。授予权限后即可实时编排菜单栏图标。";
+"settings.issue.ax.request" = "请求辅助功能…";
+"settings.issue.ax.open" = "打开系统设置…";
+"settings.issue.ax.footnote" = "若系统不再弹出提示，请在「隐私与安全性 → 辅助功能」中手动添加「应用程序」里的 Clean Tray，然后点上方刷新。";
+"settings.issue.off.title" = "已关闭托盘图标读取";
+"settings.issue.off.desc" = "当前已停用菜单栏图标预览。开启后即可在下拉面板与本控制台内查看并编排图标。";
+"settings.issue.off.enable" = "开启托盘图标";
+"settings.issue.generic.title" = "暂时无法读取菜单栏";
+"settings.action.reveal_finder" = "在 Finder 中显示";
+
+/* Tab 2: Panel & Behavior */
+"settings.panel.title" = "面板与行为";
+"settings.panel.subtitle" = "配置收纳面板显示内容、全局快捷键与自动折叠规则";
+"settings.panel.section.drawer" = "收纳内容";
+"settings.panel.mode.compact" = "紧凑单行";
+"settings.panel.mode.compact.desc" = "贴合菜单栏下方横向排开";
+"settings.panel.mode.grid" = "应用网格";
+"settings.panel.mode.grid.desc" = "多行矩阵展示图标";
+"settings.panel.show_icons" = "显示托盘图标";
+"settings.panel.show_icons.sub" = "在下拉面板与配置台中读取并展示真实图标";
+"settings.panel.include_pinned" = "收纳面板也显示常驻项";
+"settings.panel.include_pinned.sub" = "展开单行或网格面板时，同时显示顶部已常驻的受管图标";
+
+"settings.panel.section.trigger" = "呼出与折叠";
+"settings.panel.shortcut" = "全局快捷键";
+"settings.panel.shortcut.sub" = "随时呼出或收起收纳面板";
+"settings.panel.shortcut.record" = "录制快捷键";
+"settings.panel.shortcut.recording" = "按下组合键…";
+"settings.panel.shortcut.clear" = "清除快捷键";
+"settings.panel.autohide" = "自动折叠菜单栏";
+"settings.panel.autohide.sub" = "展开原生菜单栏后，无操作超过设定时间自动收起";
+"settings.panel.always_hidden" = "启用永久隐藏区";
+"settings.panel.always_hidden.sub" = "增加第二条分隔线，用于隔离常年不用的菜单栏图标";
+"settings.panel.full_bar" = "展开时使用完整菜单栏";
+"settings.panel.full_bar.sub" = "展开原生菜单栏时临时隐藏应用菜单，腾出更宽区域";
+
+/* Tab 3: General & System */
+"settings.general.title" = "常规与系统";
+"settings.general.subtitle" = "管理启动选项、界面语言与 macOS 隐私权限";
+"settings.general.section.startup" = "启动与语言";
+"settings.general.autostart" = "登录时自动启动";
+"settings.general.autostart.sub" = "开机或重新登录后自动在后台运行 Clean Tray";
+"settings.general.show_pref" = "启动时打开设置窗口";
+"settings.general.show_pref.sub" = "每次手动打开应用时弹出此控制台";
+"settings.general.language" = "界面语言";
+"settings.general.language.sub" = "立即生效，无需重启应用";
+"settings.general.language.system" = "跟随系统";
+"settings.general.language.zh" = "简体中文";
+"settings.general.language.en" = "English";
+
+"settings.general.section.permissions" = "系统权限";
+"settings.perm.screen" = "屏幕录制";
+"settings.perm.screen.sub" = "用于抓取菜单栏图标图像与实时状态";
+"settings.perm.ax" = "辅助功能";
+"settings.perm.ax.sub" = "用于触发被收纳图标的原生右键与下拉菜单";
+"settings.perm.granted" = "已允许";
+"settings.perm.missing" = "未开启";
+"settings.perm.open_settings" = "去设置…";
+"settings.perm.request" = "请求权限";
+"settings.general.footer_hint" = "右键点击菜单栏箭头或分隔线可随时打开此控制台";
+
+/* Tray Panel, Status Bar & Runtime Issues */
+"tray.panel.settings" = "设置";
+"tray.panel.empty" = "收纳区为空";
+"tray.panel.unreadable" = "暂时无法读取图标";
+"tray.item.input_source" = "输入法";
+"tray.item.audio_video" = "音视频";
+
+"tray.issue.locked" = "解锁后请重新展开。";
+"tray.issue.images_disabled" = "已关闭托盘图标。";
+"tray.issue.missing_ax" = "请在系统设置的「隐私与安全性」中为 Clean Tray 开启辅助功能和屏幕录制，然后重新启动。";
+"tray.issue.missing_screen" = "当前版本无法读取托盘图标。系统中的录屏许可可能属于其他构建。";
+"tray.issue.capture_denied" = "录屏访问已停止。请确认系统授权后重新启动 Clean Tray。";
+"tray.issue.capture_unavailable" = "无法读取图标，已暂停刷新。请重新展开以重试。";
+"tray.issue.menubar_empty" = "暂时无法读取菜单栏，请重新展开。";
+"tray.issue.fallback_native" = "暂时无法读取图标，已展开原菜单栏。";
+
+"statusbar.pins.a11y" = "Clean Tray 常驻";
+"statusbar.arrow.tooltip" = "菜单栏 · ⌥ 点击切换横向展开 · 右键打开设置";
+"statusbar.arranging.tooltip" = "按住 ⌘ 拖动。竖线左边收纳、右边常驻。点箭头结束整理。";
+"statusbar.select_failed" = "未能确认「%@」已打开。可按住 ⌥ 点箭头展开菜单栏，再按住 ⌘ 拖动图标调整位置。";
+"statusbar.menu.settings" = "Clean Tray 设置…";
+"statusbar.menu.arrange" = "在菜单栏整理图标";
+
+/* AppDelegate & Permission Setup Window */
+"app.conflict.title" = "请先退出 Hidden Bar 或 Hidden Bar Panel";
+"app.conflict.body" = "两套分隔线会互相干扰。退出旧版后，再打开 Clean Tray。";
+"app.perm.window.title" = "Clean Tray 授权";
+"app.perm.screen.prompt" = "屏幕录制用于显示菜单栏图标和实时状态。";
+"app.perm.screen.granted" = "屏幕录制已允许。";
+"app.perm.screen.requested" = "已请求屏幕录制，请在系统提示中允许。";
+"app.perm.ax.label" = "辅助功能用于打开原生菜单。";
+"app.perm.ax.request" = "请求辅助功能…";
+"app.perm.ax.granted" = "已允许";
+"app.perm.note" = "关闭提示后可重新申请。若系统不再提示，请在辅助功能中添加「应用程序」里的 Clean Tray。授权后退出并重新打开。";
+"app.perm.quit" = "退出";

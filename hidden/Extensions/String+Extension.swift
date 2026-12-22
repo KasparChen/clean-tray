@@ -12,6 +12,6 @@ extension String {
     
     // localize
     var localized: String {
-        return NSLocalizedString(self, comment: self)
+        return L10n.tr(self)
     }
 }

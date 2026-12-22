@@ -1,11 +1,9 @@
 /* 
   Localizable.strings
-  Hidden Bar
-
-  Created by Licardo on 2020/3/9.
-  Copyright © 2020 Dwarves Foundation. All rights reserved.
+  Clean Tray (English)
 */
 
+/* Legacy & Context Menu */
 "Preferences..." = "Preferences...";
 "Toggle Auto Collapse" = "Toggle Auto Collapse";
 "Enable Auto Collapse" = "Enable Auto Collapse";
@@ -16,8 +14,150 @@
 Use the always hidden feature to keep your icons tidy. Here's how to set it
 Steps to enable:
 1. Enable the always hidden “􀥤” (translucent color bar)
-2. Hold  􀆔 and drag it on the left-hand side of the normal bar, then move any icons you want to disappear on the left of that bar.
+2. Hold 􀆔 and drag it on the left-hand side of the normal bar, then move any icons you want to disappear on the left of that bar.
 3. Finally, please right-click on the collapse “􀆊” icon to make it disappear.
 Steps to view always hidden icons:
 1. You right-click on “􀆊” icon again to view and repeat the action to enable the feature. Enjoy 😉!
 ";
+
+/* Settings Window & Sidebar */
+"settings.window.title" = "Clean Tray Settings";
+"settings.nav.menubar" = "Menu Bar";
+"settings.nav.panel" = "Panel & Behavior";
+"settings.nav.general" = "General & System";
+"settings.health.ready" = "Permissions Ready";
+"settings.health.action" = "Action Needed";
+"settings.action.quit" = "Quit Clean Tray";
+
+/* Tab 1: Menu Bar Layout */
+"settings.menubar.title" = "Menu Bar Layout";
+"settings.menubar.subtitle" = "Drag to reorder or move across zones";
+"settings.menubar.arrange" = "Arrange Bar";
+"settings.menubar.arrange.help" = "Temporarily expand the top menu bar. Hold ⌘ and drag icons across the divider.";
+"settings.menubar.reset" = "Reset Order";
+"settings.menubar.refresh.help" = "Refresh icons";
+
+"settings.lane.pinned" = "Pinned";
+"settings.lane.pinned.desc" = "Always visible on the bar; overflows to drawer";
+"settings.lane.pinned.empty" = "Drag icons here to keep pinned";
+"settings.lane.drawer" = "Drawer";
+"settings.lane.drawer.desc" = "Single strip under bar";
+"settings.lane.drawer.desc.compact" = "Single strip under bar";
+"settings.lane.drawer.desc.grid" = "5-column live matrix";
+"settings.lane.drawer.plus_pinned" = "+%d Pinned";
+"settings.lane.drawer.empty" = "Drawer is empty — drag icons here";
+"settings.lane.excluded" = "Hidden";
+"settings.lane.excluded.desc" = "Hidden from both the menu bar and drawer";
+"settings.lane.excluded.empty" = "Drag seldom-used icons here to hide";
+"settings.lane.system" = "System Bar";
+"settings.lane.system.desc" = "Native items to the right of the divider";
+"settings.lane.system.readonly" = "Read-only · Native";
+
+"settings.status.synced" = "Menu bar synced. Drag to reorder or right-click an icon to move.";
+"settings.status.overflow" = "%d pinned item(s) didn't fit on the bar and were moved to the drawer.";
+"settings.status.missed" = "%d item(s) failed to refresh.";
+"settings.msg.permanent" = "This item is in the always-hidden section. Click “Arrange Bar” and ⌘-drag it back to the right.";
+"settings.msg.relocate_failed" = "macOS didn't move “%@”. Click “Arrange Bar” and try ⌘-dragging. System items like Clock may stay fixed.";
+"settings.msg.system_readonly" = "System Bar is managed by macOS and never appears in the drawer. Hold ⌘ and drag directly in the top bar.";
+"settings.msg.moved" = "Moved “%@” to %@.";
+"settings.msg.reordered" = "Reordered “%@” in %@.";
+"settings.ctx.move_to" = "Move to %@";
+
+/* Issue / Permission Recovery Cards */
+"settings.issue.ax.title" = "Accessibility Permission Required";
+"settings.issue.ax.desc" = "Accessibility allows Clean Tray to open native menus for hidden status items.";
+"settings.issue.ax.request" = "Request Access…";
+"settings.issue.ax.open" = "Open Settings…";
+"settings.issue.ax.footnote" = "If macOS stops prompting, add Clean Tray from Applications in System Settings → Privacy & Security → Accessibility, then click Refresh above.";
+"settings.issue.off.title" = "Tray Icon Capture Disabled";
+"settings.issue.off.desc" = "Menu bar icon preview is currently turned off. Enable it to view and organize icons here and in the drawer.";
+"settings.issue.off.enable" = "Enable Tray Icons";
+"settings.issue.generic.title" = "Unable to Read Menu Bar";
+"settings.action.reveal_finder" = "Reveal in Finder";
+
+/* Tab 2: Panel & Behavior */
+"settings.panel.title" = "Panel & Behavior";
+"settings.panel.subtitle" = "Configure drawer contents, shortcut trigger, and collapse behavior";
+"settings.panel.section.drawer" = "Drawer Contents";
+"settings.panel.mode.compact" = "Compact Bar";
+"settings.panel.mode.compact.desc" = "Single strip under bar";
+"settings.panel.mode.grid" = "App Grid";
+"settings.panel.mode.grid.desc" = "Multi-row icon matrix";
+"settings.panel.show_icons" = "Show tray icons";
+"settings.panel.show_icons.sub" = "Capture and display live status icons in the drawer and settings";
+"settings.panel.include_pinned" = "Show pinned items in drawer";
+"settings.panel.include_pinned.sub" = "Also list managed pinned icons in both compact strip and app grid";
+
+"settings.panel.section.trigger" = "Trigger & Collapse";
+"settings.panel.shortcut" = "Global shortcut";
+"settings.panel.shortcut.sub" = "Toggle the drawer panel from anywhere";
+"settings.panel.shortcut.record" = "Record Shortcut";
+"settings.panel.shortcut.recording" = "Press keys…";
+"settings.panel.shortcut.clear" = "Clear shortcut";
+"settings.panel.autohide" = "Auto-collapse menu bar";
+"settings.panel.autohide.sub" = "Collapse expanded bar after inactivity";
+"settings.panel.always_hidden" = "Enable always-hidden section";
+"settings.panel.always_hidden.sub" = "Add a second divider to isolate rarely used menu bar icons";
+"settings.panel.full_bar" = "Use full menu bar on expand";
+"settings.panel.full_bar.sub" = "Temporarily clear app menus to gain extra space when expanded";
+
+/* Tab 3: General & System */
+"settings.general.title" = "General & System";
+"settings.general.subtitle" = "Startup preferences, interface language, and macOS privacy status";
+"settings.general.section.startup" = "Startup & Language";
+"settings.general.autostart" = "Launch at login";
+"settings.general.autostart.sub" = "Start Clean Tray automatically in the background after login";
+"settings.general.show_pref" = "Open settings at launch";
+"settings.general.show_pref.sub" = "Show this window whenever you launch Clean Tray";
+"settings.general.language" = "Interface language";
+"settings.general.language.sub" = "Applies immediately without restarting";
+"settings.general.language.system" = "System";
+"settings.general.language.zh" = "简体中文";
+"settings.general.language.en" = "English";
+
+"settings.general.section.permissions" = "System Permissions";
+"settings.perm.screen" = "Screen Recording";
+"settings.perm.screen.sub" = "Used to capture live menu bar icon previews";
+"settings.perm.ax" = "Accessibility";
+"settings.perm.ax.sub" = "Used to open native menus for collapsed items";
+"settings.perm.granted" = "Allowed";
+"settings.perm.missing" = "Required";
+"settings.perm.open_settings" = "Settings…";
+"settings.perm.request" = "Request";
+"settings.general.footer_hint" = "Right-click the menu bar arrow or divider anytime to reopen settings";
+
+/* Tray Panel, Status Bar & Runtime Issues */
+"tray.panel.settings" = "Settings";
+"tray.panel.empty" = "Drawer is empty";
+"tray.panel.unreadable" = "Unable to read icons";
+"tray.item.input_source" = "Input";
+"tray.item.audio_video" = "AV";
+
+"tray.issue.locked" = "Please reopen after unlocking your Mac.";
+"tray.issue.images_disabled" = "Tray icon capture is turned off.";
+"tray.issue.missing_ax" = "Please enable Accessibility and Screen Recording for Clean Tray in System Settings → Privacy & Security, then relaunch.";
+"tray.issue.missing_screen" = "This build cannot capture tray icons. The existing Screen Recording grant may belong to a different build.";
+"tray.issue.capture_denied" = "Screen Recording access was revoked. Confirm permissions in System Settings and relaunch Clean Tray.";
+"tray.issue.capture_unavailable" = "Unable to read icons; refresh paused. Reopen the drawer to retry.";
+"tray.issue.menubar_empty" = "Temporarily unable to read the menu bar. Please reopen.";
+"tray.issue.fallback_native" = "Temporarily unable to read icons. Expanded the native menu bar instead.";
+
+"statusbar.pins.a11y" = "Clean Tray Pinned";
+"statusbar.arrow.tooltip" = "Menu Bar · ⌥-Click to expand inline · Right-click for Settings";
+"statusbar.arranging.tooltip" = "Hold ⌘ and drag icons. Left of divider is hidden, right is pinned. Click arrow when done.";
+"statusbar.select_failed" = "Could not confirm “%@” opened. Try ⌥-clicking the arrow to expand the bar, then ⌘-drag the icon.";
+"statusbar.menu.settings" = "Clean Tray Settings…";
+"statusbar.menu.arrange" = "Arrange Icons in Menu Bar";
+
+/* AppDelegate & Permission Setup Window */
+"app.conflict.title" = "Please Quit Hidden Bar or Hidden Bar Panel First";
+"app.conflict.body" = "Two menu bar dividers interfere with each other. Quit the older app, then reopen Clean Tray.";
+"app.perm.window.title" = "Clean Tray Permissions";
+"app.perm.screen.prompt" = "Screen Recording is used to display menu bar icons and live state.";
+"app.perm.screen.granted" = "Screen Recording is allowed.";
+"app.perm.screen.requested" = "Screen Recording requested. Please allow it in the system prompt.";
+"app.perm.ax.label" = "Accessibility is used to open native icon menus.";
+"app.perm.ax.request" = "Request Access…";
+"app.perm.ax.granted" = "Allowed";
+"app.perm.note" = "You can request again after closing the prompt. If macOS no longer prompts, add Clean Tray from Applications in Accessibility settings, then quit and reopen.";
+"app.perm.quit" = "Quit";

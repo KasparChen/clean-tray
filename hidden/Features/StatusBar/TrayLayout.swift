@@ -1,7 +1,8 @@
 import Foundation
+import CoreGraphics
 
 enum TrayMode: String, CaseIterable { case compact, grid }
-enum Placement: String, CaseIterable { case pinned = "常驻", drawer = "收纳", excluded = "完全隐藏" }
+enum Placement: String, CaseIterable { case pinned, drawer, excluded }
 
 /// Stable identifiers keep order and exclusions independent of process IDs and runtime coordinates.
 final class TrayLayout: ObservableObject {
@@ -12,9 +13,25 @@ final class TrayLayout: ObservableObject {
     @Published var useImages: Bool {
         didSet { defaults.set(useImages, forKey: "tray.useImages"); changed?() }
     }
+    // A system indicator can move across our arrow when the status item grows.
+    // Its width must be charged on either side, exactly once.
+    static func availableEdge(arrow: CGRect, neighbours: [CGRect], ltr: Bool) -> CGFloat {
+        let edge = ltr ? arrow.maxX : -arrow.minX
+        let occupied = neighbours.reduce(CGFloat(0)) { width, frame in
+            let before = ltr ? frame.maxX <= arrow.minX + 1 : frame.minX >= arrow.maxX - 1
+            return before ? width + frame.width : width
+        }
+        return edge - occupied
+    }
+
     // The right edge belongs to the arrow. AppKit can hide the whole item up to 20pt inside the reported safe area.
     static func pinBudget(edge: CGFloat, safeEdge: CGFloat) -> CGFloat {
         max(0, floor(edge - safeEdge) - 32 - 24)
+    }
+
+    // The independent pin window has 8pt of AppKit padding on each side.
+    static func groupBudget(edge: CGFloat, safeEdge: CGFloat) -> CGFloat {
+        max(0, pinBudget(edge: edge, safeEdge: safeEdge) - 16)
     }
 
     static func fit(_ widths: [CGFloat], budget: CGFloat) -> Int {
@@ -49,8 +66,8 @@ final class TrayLayout: ObservableObject {
     }
 
     func placement(id: String, behindDivider: Bool) -> Placement {
-        if !behindDivider || mirrors.contains(id) { return .pinned }
         if excluded.contains(id) { return .excluded }
+        if !behindDivider || mirrors.contains(id) { return .pinned }
         return .drawer
     }
 
@@ -63,9 +80,12 @@ final class TrayLayout: ObservableObject {
     }
 
     func visible(id: String, behindDivider: Bool) -> Bool {
-        let zone = placement(id: id, behindDivider: behindDivider)
-        let overflow = behindDivider && mirrors.contains(id) && !displayedPins.contains(id)
-        return zone != .excluded && (mode == .grid || includePinned || zone == .drawer || overflow)
+        guard behindDivider else { return false }
+        let zone = placement(id: id, behindDivider: true)
+        guard zone != .excluded else { return false }
+        if zone == .drawer { return true }
+        let overflow = mirrors.contains(id) && !displayedPins.contains(id)
+        return includePinned || overflow
     }
 
     func sorted<T: Identifiable>(_ items: [T]) -> [T] where T.ID == String {
@@ -78,11 +98,25 @@ final class TrayLayout: ObservableObject {
         guard id != target, let from = visible.firstIndex(of: id), let to = visible.firstIndex(of: target) else { return }
         var reordered = visible
         reordered.insert(reordered.remove(at: from), at: to)
+        commitOrder(reordered, slots: visible)
+    }
+
+    func move(_ id: String, to target: String, after: Bool, visible: [String]) {
+        guard id != target, let from = visible.firstIndex(of: id), let targetIndex = visible.firstIndex(of: target) else { return }
+        var reordered = visible
+        let moved = reordered.remove(at: from)
+        let adjustedTarget = from < targetIndex ? targetIndex - 1 : targetIndex
+        let destination = min(max(0, after ? adjustedTarget + 1 : adjustedTarget), reordered.count)
+        reordered.insert(moved, at: destination)
+        commitOrder(reordered, slots: visible)
+    }
+
+    private func commitOrder(_ reordered: [String], slots visible: [String]) {
         var next = order
         for key in visible where !next.contains(key) { next.append(key) }
-        let slots = Set(visible)
+        let slotSet = Set(visible)
         var iterator = reordered.makeIterator()
-        order = next.map { slots.contains($0) ? iterator.next() ?? $0 : $0 }
+        order = next.map { slotSet.contains($0) ? iterator.next() ?? $0 : $0 }
     }
 
     func resetOrder() { order = [] }

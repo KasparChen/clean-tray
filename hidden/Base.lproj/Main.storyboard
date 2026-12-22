@@ -348,7 +348,7 @@
                                                             <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                         </textFieldCell>
                                                         <userDefinedRuntimeAttributes>
-                                                            <userDefinedRuntimeAttribute type="string" keyPath="href" value="mailto:macos@d.foundation"/>
+                                                            <userDefinedRuntimeAttribute type="string" keyPath="href" value="https://github.com/KasparChen/clean-tray/issues"/>
                                                         </userDefinedRuntimeAttributes>
                                                     </textField>
                                                 </subviews>

@@ -4,38 +4,74 @@ import SwiftUI
 // A private, in-process drag. Nothing identifying the status item is put on a public pasteboard.
 struct TrayTarget: NSViewRepresentable {
     var item: TrayItem?
+    var isDraggable: Bool = true
     var press: () -> Void
-    var drop: (TrayItem) -> Void
+    var drop: (TrayItem, Bool) -> Void
+    var onDragStateChange: ((Bool) -> Void)? = nil
+    var onDropHighlightChange: ((Bool) -> Void)? = nil
+    var contextMenu: (() -> NSMenu?)? = nil
 
     func makeNSView(context: Context) -> Target { Target(frame: .zero) }
     func updateNSView(_ view: Target, context: Context) {
         view.item = item
+        view.isDraggable = isDraggable
         view.press = press
         view.drop = drop
+        view.onDragStateChange = onDragStateChange
+        view.onDropHighlightChange = onDropHighlightChange
+        view.contextMenuProvider = contextMenu
         view.toolTip = item?.name
         view.setAccessibilityLabel(item?.name)
         view.setAccessibilityElement(item != nil)
+        view.window?.invalidateCursorRects(for: view)
     }
 
     final class Target: NSView, NSDraggingSource {
         private static let type = NSPasteboard.PasteboardType("io.github.KasparChen.CleanTray.local")
+        private static let crimson = NSColor(srgbRed: 0.714, green: 0.247, blue: 0.275, alpha: 1)
+
         var item: TrayItem?
+        var isDraggable: Bool = true
         var press: (() -> Void)?
-        var drop: ((TrayItem) -> Void)?
+        var drop: ((TrayItem, Bool) -> Void)?
+        var onDragStateChange: ((Bool) -> Void)?
+        var onDropHighlightChange: ((Bool) -> Void)?
+        var contextMenuProvider: (() -> NSMenu?)?
+
         private var originalItem: TrayItem?
         private var origin: NSPoint?
         private var tracking: NSTrackingArea?
+        private let indicatorLayer = CALayer()
+        private var dropAfter = true
+        private var isHoveringDrop = false
+
+        override var mouseDownCanMoveWindow: Bool { false }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
             layer?.cornerRadius = 6
+            indicatorLayer.backgroundColor = Self.crimson.cgColor
+            indicatorLayer.cornerRadius = 1.25
+            indicatorLayer.borderColor = NSColor.white.withAlphaComponent(0.55).cgColor
+            indicatorLayer.borderWidth = 0.5
+            indicatorLayer.isHidden = true
+            layer?.addSublayer(indicatorLayer)
             registerForDraggedTypes([Self.type])
             setAccessibilityRole(.button)
         }
         required init?(coder: NSCoder) { nil }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func accessibilityPerformPress() -> Bool { press?(); return true }
+        override func menu(for event: NSEvent) -> NSMenu? { contextMenuProvider?() }
+
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            if item != nil && isDraggable {
+                addCursorRect(bounds, cursor: .openHand)
+            }
+        }
+
         override func updateTrackingAreas() {
             if let old = tracking { removeTrackingArea(old) }
             let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
@@ -44,40 +80,116 @@ struct TrayTarget: NSViewRepresentable {
             tracking = area
             super.updateTrackingAreas()
         }
-        override func mouseEntered(with event: NSEvent) { layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.1).cgColor }
-        override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
-        override func mouseDown(with event: NSEvent) { originalItem = item; origin = event.locationInWindow }
+
+        override func mouseEntered(with event: NSEvent) {
+            guard item != nil else { return }
+            layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.09).cgColor
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            layer?.backgroundColor = nil
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            originalItem = item
+            origin = event.locationInWindow
+        }
+
         override func mouseUp(with event: NSEvent) {
             defer { origin = nil }
-            if origin != nil && originalItem?.id == item?.id && bounds.contains(convert(event.locationInWindow, from: nil)) { press?() }
+            if origin != nil && originalItem?.id == item?.id && bounds.contains(convert(event.locationInWindow, from: nil)) {
+                press?()
+            }
         }
+
         override func mouseDragged(with event: NSEvent) {
-            guard let start = origin, let item = originalItem, item.id == self.item?.id,
+            guard isDraggable, let start = origin, let item = originalItem, item.id == self.item?.id,
                   hypot(start.x - event.locationInWindow.x, start.y - event.locationInWindow.y) > 3 else { return }
             origin = nil
+            layer?.backgroundColor = nil
             let data = NSPasteboardItem()
             data.setString("move", forType: Self.type)
             let drag = NSDraggingItem(pasteboardWriter: data)
-            let image = item.icon ?? NSImage(systemSymbolName: "questionmark", accessibilityDescription: nil)
-            let size = NSSize(width: min(bounds.width, image?.size.width ?? 22), height: min(34, bounds.height))
+            guard let image = item.icon else { return }
+            let size = NSSize(width: min(max(22, bounds.width - 8), image.size.width), height: min(28, bounds.height - 6))
             drag.setDraggingFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
-                                        width: size.width, height: size.height), contents: image)
+                                         width: size.width, height: size.height), contents: image)
             beginDraggingSession(with: [drag], event: event, source: self)
         }
+
         func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
             context == .withinApplication ? .move : []
         }
+
+        func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+            onDragStateChange?(true)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            onDragStateChange?(false)
+        }
+
+        private func updateDropIndicator(for sender: NSDraggingInfo) {
+            if item != nil {
+                let local = convert(sender.draggingLocation, from: nil)
+                let after = local.x >= bounds.midX
+                dropAfter = after
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                let x: CGFloat = after ? max(0, bounds.width - 2.5) : 0
+                indicatorLayer.frame = CGRect(x: x, y: 4, width: 2.5, height: max(12, bounds.height - 8))
+                indicatorLayer.isHidden = false
+                CATransaction.commit()
+                layer?.backgroundColor = Self.crimson.withAlphaComponent(0.08).cgColor
+            } else {
+                dropAfter = true
+                indicatorLayer.isHidden = true
+                layer?.backgroundColor = Self.crimson.withAlphaComponent(0.07).cgColor
+            }
+        }
+
+        private func setHoveringDrop(_ active: Bool) {
+            guard isHoveringDrop != active else { return }
+            isHoveringDrop = active
+            onDropHighlightChange?(active)
+        }
+
+        private func clearDropIndicator() {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            indicatorLayer.isHidden = true
+            CATransaction.commit()
+            layer?.backgroundColor = nil
+            setHoveringDrop(false)
+        }
+
         override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
             guard let source = sender.draggingSource as? Target, source !== self, source.window === window else { return [] }
-            layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.32).cgColor
+            setHoveringDrop(true)
+            updateDropIndicator(for: sender)
             return .move
         }
-        override func draggingExited(_ sender: NSDraggingInfo?) { layer?.backgroundColor = nil }
+
+        override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+            guard let source = sender.draggingSource as? Target, source !== self, source.window === window else { return [] }
+            updateDropIndicator(for: sender)
+            return .move
+        }
+
+        override func draggingExited(_ sender: NSDraggingInfo?) {
+            clearDropIndicator()
+        }
+
+        override func draggingEnded(_ sender: NSDraggingInfo) {
+            clearDropIndicator()
+        }
+
         override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-            layer?.backgroundColor = nil
+            let insertAfter = dropAfter
+            clearDropIndicator()
             guard let source = sender.draggingSource as? Target, source.window === window,
-                  let item = source.originalItem else { return false }
-            drop?(item)
+                  let draggedItem = source.originalItem else { return false }
+            drop?(draggedItem, insertAfter)
             return true
         }
     }
@@ -88,61 +200,59 @@ struct StatusGlyph: View {
     var body: some View {
         if let icon = item.icon {
             Image(nsImage: icon).resizable().scaledToFit().accessibilityHidden(true)
-        } else {
-            Text(item.caption).lineLimit(1).font(.system(size: 12, weight: .medium))
-                .truncationMode(.tail).padding(.horizontal, 4)
         }
     }
 }
 
 private struct TrayView: View {
     let items: [TrayItem]
-    let trusted: Bool
     let error: String?
     let heightLimit: CGFloat
     let widthLimit: CGFloat
     let select: (TrayItem) -> Void
     let settings: () -> Void
-    let authorize: () -> Void
+    let missing: Int
     @ObservedObject private var layout = TrayLayout.shared
 
     private var compact: Bool { layout.mode == .compact }
 
     private func tiles(_ shown: [TrayItem]) -> some View {
         ForEach(shown) { item in
-            VStack(spacing: 0) {
-                StatusGlyph(item: item).frame(width: compact ? item.tileWidth : 74, height: 34)
-                if !compact && item.icon != nil {
-                    Text(item.caption).font(.system(size: 11)).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            .frame(width: compact ? item.tileWidth : 78, height: compact ? 34 : 60)
-            .overlay(TrayTarget(item: item, press: { select(item) }, drop: { source in
-                layout.move(source.id, to: item.id, visible: shown.map(\.id))
-            }))
+            StatusGlyph(item: item)
+                .frame(width: compact ? item.tileWidth : 74, height: 34)
+                .frame(width: compact ? item.tileWidth : 78, height: compact ? 34 : 44)
+                .overlay(TrayTarget(item: item, press: { select(item) }, drop: { source, after in
+                    layout.move(source.id, to: item.id, after: after, visible: shown.map(\.id))
+                }))
         }
     }
 
     private var gear: some View {
         Button(action: settings) {
-            Image(systemName: "gearshape").font(.system(size: 15, weight: .medium))
+            Image(systemName: "gearshape").overlay(alignment: .topTrailing) {
+                if missing > 0 { Circle().fill(.orange).frame(width: 5, height: 5) }
+            }.font(.system(size: 15, weight: .medium))
                 .frame(width: 30, height: 30).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).focusable(false).help("设置").accessibilityLabel("设置")
+        .buttonStyle(.plain).focusable(false)
+        .help(L10n.tr("tray.panel.settings", fallback: "Settings"))
+        .accessibilityLabel(L10n.tr("tray.panel.settings", fallback: "Settings"))
     }
 
     var body: some View {
-        let shown = layout.sorted(items.filter { !$0.permanent && layout.visible(id: $0.id, behindDivider: $0.hidden) })
-        if !trusted || error != nil {
+        let eligible = items.filter { !$0.permanent && layout.visible(id: $0.id, behindDivider: $0.hidden) }
+        let shown = layout.sorted(eligible.filter { $0.icon != nil })
+        if let error = error {
             VStack(alignment: .leading, spacing: 10) {
                 HStack { Text("Clean Tray").font(.headline); Spacer(); gear }
-                Text(error ?? "请允许 Clean Tray 通过辅助功能读取和点击菜单栏图标。")
+                Text(error)
                     .fixedSize(horizontal: false, vertical: true)
-                if !trusted { Button("打开辅助功能设置", action: authorize) }
             }.padding(14).frame(width: 336)
         } else if shown.isEmpty {
             HStack(spacing: 8) {
-                Text("收纳区为空").font(.callout).foregroundStyle(.secondary)
+                Text(eligible.isEmpty
+                     ? L10n.tr("tray.panel.empty", fallback: "Drawer is empty")
+                     : L10n.tr("tray.panel.unreadable", fallback: "Unable to read icons")).font(.callout).foregroundStyle(.secondary)
                 gear
             }.padding(.leading, 12).padding(.trailing, 5).padding(.vertical, 4)
         } else if compact {
@@ -153,18 +263,14 @@ private struct TrayView: View {
                 gear
             }.padding(.horizontal, 6).padding(.vertical, 2)
         } else {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Clean Tray").font(.headline)
-                    Spacer()
-                    gear
-                }.padding(.leading, 16).padding(.trailing, 8).padding(.top, 6)
+            HStack(alignment: .top, spacing: 6) {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(78), spacing: 2), count: 5), spacing: 2) {
                         tiles(shown)
-                    }.padding(.bottom, 10)
-                }.frame(height: min(CGFloat(((shown.count + 4) / 5) * 62 + 10), heightLimit))
-            }.frame(width: 418)
+                    }
+                }.frame(width: 398, height: min(CGFloat(((shown.count + 4) / 5) * 46 - 2), heightLimit))
+                gear.padding(.top, 7)
+            }.padding(6)
         }
     }
 }
@@ -188,25 +294,12 @@ final class TrayPanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         hidesOnDeactivate = false
+        setAccessibilityElement(true)
+        setAccessibilityRole(.window)
         setAccessibilityTitle("Clean Tray")
     }
 
     override func cancelOperation(_ sender: Any?) { dismiss() }
-
-    static func authorize(screen: Bool = false) {
-        let pane: String
-        if screen {
-            _ = CGRequestScreenCaptureAccess()
-            pane = "ScreenCapture"
-        } else {
-            let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-            _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-            pane = "Accessibility"
-        }
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_" + pane) {
-            NSWorkspace.shared.open(url)
-        }
-    }
 
     func dismiss() {
         if let monitor = outsideMonitor { NSEvent.removeMonitor(monitor) }
@@ -239,13 +332,12 @@ final class TrayPanel: NSPanel {
         let bounds = screen.visibleFrame.insetBy(dx: 8, dy: 0)
         let top = min(anchor.minY, bounds.maxY) - 5
         let catalog = TrayCatalog.shared
-        let trusted = AXIsProcessTrusted()
-        if trusted && !catalog.ready && error == nil { return }
-        let view = TrayView(items: catalog.items, trusted: trusted, error: error,
+        if !catalog.ready && error == nil { return }
+        let view = TrayView(items: catalog.items, error: error ?? catalog.issue,
             heightLimit: top - bounds.minY - 50, widthLimit: bounds.width,
             select: { [weak self] item in self?.dismiss(); self?.onSelect?(item) },
             settings: { [weak self] in self?.dismiss(); Util.showPrefWindow() },
-            authorize: { [weak self] in self?.dismiss(); TrayPanel.authorize() })
+            missing: catalog.missed)
         let dark = catalog.bright
         appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let host = NSHostingView(rootView: view)

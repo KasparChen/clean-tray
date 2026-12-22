@@ -1,19 +1,59 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Clean Tray</title>
   <defs>
-    <linearGradient id="tile" x2="0.3" y2="1">
-      <stop stop-color="#37beb6"/><stop offset="1" stop-color="#006773"/>
+    <linearGradient id="body" x1=".44" y1="0" x2=".56" y2="1">
+      <stop offset="0" stop-color="#343A3E"/>
+      <stop offset="0.5" stop-color="#22262A"/>
+      <stop offset="1" stop-color="#14181B"/>
+    </linearGradient>
+    <linearGradient id="face" x2=".65" y2=".9">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.52" stop-color="#F1F0EC"/>
+      <stop offset="1" stop-color="#CFD3D5"/>
+    </linearGradient>
+    <linearGradient id="blade" x2=".3" y2="1">
+      <stop offset="0" stop-color="#DA6064"/>
+      <stop offset="0.5" stop-color="#B63F46"/>
+      <stop offset="1" stop-color="#8A2B33"/>
     </linearGradient>
     <linearGradient id="lip" x2="0" y2="1">
-      <stop stop-color="#fff"/><stop offset="1" stop-color="#ccf8ef"/>
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#6A7278"/>
+      <stop offset="1" stop-color="#101417"/>
     </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop offset="0" stop-color="#B8C1C8" stop-opacity=".55"/>
+      <stop offset="0.45" stop-color="#585F66" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#0C0F12" stop-opacity=".55"/>
+    </linearGradient>
+    <path id="squircle" d="M512 100 C698 100 791 100 857.5 166.5 C924 233 924 326 924 512 C924 698 924 791 857.5 857.5 C791 924 698 924 512 924 C326 924 233 924 166.5 857.5 C100 791 100 698 100 512 C100 326 100 233 166.5 166.5 C233 100 326 100 512 100 Z"/>
+    <clipPath id="tileClip"><use xlink:href="#squircle"/></clipPath>
+    <filter id="tileShadow" x="-15%" y="-10%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="16" stdDeviation="16" flood-color="#000000" flood-opacity=".34"/>
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#000000" flood-opacity=".22"/>
+    </filter>
+    <path id="c" d="M212 32L184.29 80H111.88Q102 80 95.03 86.97L78.97 103.03Q72 110 72 119.88V136.12Q72 146 78.97 152.97L95.03 169.03Q102 176 111.88 176H232L204.29 224H96Q76 224 62 210L38 186Q24 172 24 152V104Q24 84 38 70L62 46Q76 32 96 32Z"/>
+    <path id="a" d="M118.78 116A24 24 0 0 1 139.57 104H162L141.22 140A24 24 0 0 1 120.43 152H98Z"/>
+    <path id="b" d="M192.78 116A24 24 0 0 1 213.57 104H236L215.22 140A24 24 0 0 1 194.43 152H172Z"/>
+    <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".78" numOctaves="2" seed="33"/>
+      <feColorMatrix values="2 0 0 0 -.5  2 0 0 0 -.5  2 0 0 0 -.5  0 0 0 0 1"/>
+    </filter>
+    <filter id="light" x="-35%" y="-45%" width="170%" height="190%">
+      <feGaussianBlur stdDeviation="2.4"/>
+    </filter>
   </defs>
-  <rect x="92" y="100" width="840" height="840" rx="196" fill="#064452"/>
-  <rect x="92" y="84" width="840" height="840" rx="196" fill="url(#tile)"/>
-  <path d="M215 540 302 325Q313 294 352 294H672Q711 294 722 325L809 540V610H215Z" fill="#005360"/>
-  <g fill="#a8f9ea">
-    <circle cx="368" cy="427" r="44"/>
-    <circle cx="512" cy="427" r="44"/>
-    <circle cx="656" cy="427" r="44"/>
+  <use xlink:href="#squircle" fill="#181C20" filter="url(#tileShadow)"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#body)"/>
+    <g transform="translate(190.125 168.6667) scale(2.6822916667)" fill-rule="evenodd" stroke-linejoin="round">
+      <g fill="#C94B52" filter="url(#light)" opacity=".18"><use xlink:href="#a"/><use xlink:href="#b"/></g>
+      <g fill="#06080A" stroke="#06080A" stroke-width="1.5" transform="translate(0 .42)" opacity=".76"><use xlink:href="#c"/><use xlink:href="#a"/><use xlink:href="#b"/></g>
+      <g fill="url(#lip)" stroke="url(#lip)" stroke-width=".78" opacity=".92"><use xlink:href="#c"/><use xlink:href="#a"/><use xlink:href="#b"/></g>
+      <g fill="url(#face)"><use xlink:href="#c"/></g>
+      <g fill="url(#blade)"><use xlink:href="#a"/><use xlink:href="#b"/></g>
+    </g>
+    <rect x="100" y="100" width="824" height="824" filter="url(#grain)" opacity=".034"/>
   </g>
-  <path d="M215 540H374Q396 540 407 560L435 609H589L617 560Q628 540 650 540H809V658Q809 736 731 736H293Q215 736 215 658Z" fill="url(#lip)"/>
+  <use xlink:href="#squircle" fill="none" stroke="url(#edge)" stroke-width="2.5"/>
 </svg>

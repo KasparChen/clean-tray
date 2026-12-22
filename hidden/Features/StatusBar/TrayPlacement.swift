@@ -3,7 +3,7 @@ import AppKit
 /// Only invoked by an explicit change in Settings. Never moves items during enumeration, launch or panel sorting.
 enum TrayPlacement {
     @MainActor static func move(_ item: TrayItem, divider: NSStatusItem, pinned: Bool) async -> Bool {
-        guard AXIsProcessTrusted(), let window = divider.button?.window,
+        guard TrayItems.sessionActive, !Task.isCancelled, AXIsProcessTrusted(), let window = divider.button?.window,
               let display = window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
               let start = TrayItems.position(item.element) else { return false }
         let bounds = CGDisplayBounds(display)
@@ -36,11 +36,17 @@ enum TrayPlacement {
             event.flags = .maskCommand
             events.append(event)
         }
+        guard TrayItems.sessionActive, !Task.isCancelled, NSEvent.pressedMouseButtons == 0 else { return false }
         for event in events {
+            if Task.isCancelled || !TrayItems.sessionActive {
+                // Balance our own mouse-down only while the same session is active.
+                if event !== events.first, TrayItems.sessionActive { events.last?.post(tap: .cghidEventTap) }
+                return false
+            }
             event.post(tap: .cghidEventTap)
             try? await Task.sleep(nanoseconds: 18_000_000)
         }
-        if let point = original { CGWarpMouseCursorPosition(point) }
+        if TrayItems.sessionActive, let point = original { CGWarpMouseCursorPosition(point) }
         try? await Task.sleep(nanoseconds: 300_000_000)
         guard let final = TrayItems.position(item.element) else { return false }
         return (final.x > window.frame.midX) == right

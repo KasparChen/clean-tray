@@ -2,48 +2,81 @@
 
 # Clean Tray
 
-Clean Tray puts macOS menu bar items in a single row below the menu bar, clear of the camera housing. Choose status images and badges or use text labels without Screen Recording permission. Switch to the grid for labels.
+Clean Tray organizes macOS menu bar items into a floating drawer right below the menu bar, clear of the camera housing. Both the **Compact Bar** (single strip) and **App Grid** (5-column matrix) render live status windows—including dynamic counts and badges—and stay strictly separate from native macOS System Bar items (Clock, Control Center, Wi-Fi, Battery).
 
-This is an independent [Hidden Bar](https://github.com/consolelabs/hidden) fork based on [a971149](https://github.com/consolelabs/hidden/commit/a971149e7a662c5a37e3ef7b8c9864c52bb2cc20). The interface is primarily in Simplified Chinese. The original MIT license and copyright notice are in [LICENSE](LICENSE).
+This is an independent [Hidden Bar](https://github.com/consolelabs/hidden) fork based on [a971149](https://github.com/consolelabs/hidden/commit/a971149e7a662c5a37e3ef7b8c9864c52bb2cc20). The UI supports both **English** and **Simplified Chinese** (follows macOS system language or switches instantly in Settings). The original MIT license and copyright notice are in [LICENSE](LICENSE).
+
+## Compatibility
+
+- **Deployment target**: macOS 14.0+ (Sonoma or later), built with Xcode and Swift Package Manager.
+- **Tested on**: macOS 15 (Sequoia).
+- **Note on newer macOS releases**: macOS 26/27 have not been tested and may restrict legacy menu-bar hiding mechanisms depending on Apple system policies.
 
 ## Build and run
 
-This is a source release for **macOS 14 or later**. The local build is ad hoc signed and has not been notarized. It uses Xcode and Swift Package Manager to fetch the pinned HotKey dependency.
+Clean Tray is distributed as source for local signing and has no notarized binary release. A valid local **Apple Development** signing identity in your macOS Keychain is required so macOS keeps Accessibility and Screen Recording grants across rebuilds:
 
 ```sh
-git clone https://github.com/KasparChen/clean-tray.git
-cd clean-tray
-xcodebuild -scheme 'Clean Tray' -configuration Release -derivedDataPath ./DerivedData build
-open 'DerivedData/Build/Products/Release/Clean Tray.app'
+./scripts/build-local.sh
 ```
 
-Quit Hidden Bar and other menu bar managers before launching. Keep the build at a stable path. Rebuilding or moving it can require fresh permissions.
+The script resolves the pinned `HotKey` package dependency, builds the Release bundle in `DerivedData/Build/Products/Release`, and verifies a stable designated code-signing requirement (ad-hoc `-` signing is intentionally rejected). If you have multiple signing identities, pass `SIGNING_IDENTITY` (SHA-1 hash or certificate name) and optionally `DEVELOPMENT_TEAM`.
 
-In **System Settings → Privacy & Security**, allow **Clean Tray** under Accessibility to inspect and press status items. Screen Recording is optional. Turn on 显示托盘图标 in Clean Tray settings to use the actual images instead of text. Quit and reopen the app if macOS asks. See [Privacy](PRIVACY_POLICY.md).
+Before upgrading an existing installation, verify that the new build satisfies the installed app's signing requirement:
 
-## Controls
+```sh
+bash Tests/SigningTests.sh "/Applications/Clean Tray.app" "DerivedData/Build/Products/Release/Clean Tray.app"
+```
+
+### Permissions & setup
+
+Install `Clean Tray.app` in `/Applications` and quit other menu bar managers first. Double-click the running app in Finder (or right-click the menu bar arrow) to reopen Settings.
+
+Clean Tray requires two macOS permissions:
+- **Accessibility** — to trigger native menus for collapsed status items.
+- **Screen Recording** — to capture live status-bar icon images.
+
+Normal launches check access passively without opening System Settings. For an explicit setup flow, quit Clean Tray and run:
+
+```sh
+open "/Applications/Clean Tray.app" --args --request-screen-recording
+```
+
+The **Show tray icons** toggle in **Panel & Behavior** reflects your preference. When permissions are unavailable, original icons remain visible on the native menu bar.
+
+macOS binds ad-hoc signing requirements to individual binaries, so an earlier grant can appear enabled while failing silently on a new build. If migrating from an ad-hoc build, quit Clean Tray, remove old entries under **System Settings → Privacy & Security → Accessibility** and **Screen & System Audio Recording**, add `/Applications/Clean Tray.app`, and launch from Finder. See [Apple TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements) and [PRIVACY_POLICY.md](PRIVACY_POLICY.md).
+
+## Controls & Settings
+
+Settings is organized into three sections: **Menu Bar**, **General & System**, and **Panel & Behavior**.
+
+In **Menu Bar**, icons are arranged across four zones from top to bottom:
+1. **System Bar** — Read-only preview of native items to the right of the divider (never mixed into Compact Bar or App Grid).
+2. **Pinned** — Managed icons mirrored immediately to the left of the arrow; any pins that exceed available bar width automatically overflow into the drawer.
+3. **Drawer** — Primary WYSIWYG canvas with an inline **Compact Bar / App Grid** switcher. Grid positions map 1:1 to the 5-column floating drawer.
+4. **Hidden** — Excluded from both the menu bar and the drawer.
 
 | Gesture | Result |
 | --- | --- |
-| Click the arrow or press Control + Option + Space | Toggle the panel. Press Escape to dismiss. |
-| Click the gear or right-click the arrow | Choose compact or grid view, record a shortcut or arrange icons. |
-| Drag an icon onto another icon | Change the shared panel order. Use 重置排序 to restore the native order. |
-| Drag between rows in Settings | Move an item between 常驻 (pinned), 收纳 (drawer) and 完全隐藏 (excluded). 系统栏 follows the physical order of native items. |
-| Option-click the arrow, then Command-drag an original icon across the divider | Use native menu bar placement. Refresh Settings after rearranging. |
+| Click the arrow or press your global shortcut | Toggle the floating drawer panel. Press `Esc` to dismiss. |
+| Click the gear or right-click the arrow | Open Settings. |
+| Drag an icon within or across zones in Settings | Reorder with left/right insertion indicator or move between **Pinned**, **Drawer**, and **Hidden**. Right-click an icon for one-click zone moves. |
+| Click **Reset Order** in Settings | Restore default icon ordering. |
+| Option-click the arrow (or click **Arrange Bar**) | Temporarily expand the native menu bar to `⌘`-drag icons across the divider. |
 
-Compact mode shows drawer items by default. Grid mode also includes pinned and native items. Clean Tray puts its pins immediately to the left of the arrow on left-to-right systems. Drag the highest-priority pin to the left. When space is limited, the remaining items stay accessible in the drawer.
+By default, both **Compact Bar** and **App Grid** show only **Drawer** items plus any overflowed **Pinned** items. Enable **Show pinned items in drawer** under **Panel & Behavior** to also list managed pinned icons in either layout.
 
-The panel reuses the last images in memory and requests updated status snapshots when opened. Pins show a short label until the first snapshot. Badge values can be stale between openings. Use the refresh button in settings to request fresh images.
+Clean Tray warms the initial view once and reuses status images in memory. Opening the drawer refreshes managed icons on demand (roughly every 5 seconds while open; visible managed pins refresh roughly every 15 seconds while closed; no background capture runs when the drawer is closed and no pins are visible). Native System Bar icons are only captured while Settings is open.
 
-Use 整理菜单栏 to edit the native bar. Command-drag an item across the divider, then click the arrow to finish. Moving a native item into a managed row can attempt a Command-drag. Some native items are fixed. A covered icon may need manual placement.
-
-Exclusion removes an item from the drawer and the normal collapsed bar. Its original can briefly appear during native expansion or when another menu opens. For a separate permanent section, enable the second divider under 通用设置, choose 整理菜单栏 and Command-drag the original past the second divider. Click the arrow when finished. This is a layout tool, not a privacy control.
+Exclusion removes an item from the drawer and collapsed bar, though its original may briefly appear during native expansion. For a separate permanent section, enable **Enable always-hidden section** under **Panel & Behavior**, click **Arrange Bar**, and `⌘`-drag items past the second divider. This is a layout tool, not a privacy control.
 
 ## Verification
 
-The main workflows were exercised on macOS 15.7.3 with a built-in display. Menu behavior varies by app. Multi-display placement and other macOS releases have not been fully tested. Run the standalone layout checks with the following commands.
+Run the standalone unit tests on macOS:
 
 ```sh
-swiftc hidden/Features/StatusBar/TrayLayout.swift Tests/LayoutTests.swift -o /tmp/clean-tray-layout-tests
+swiftc -parse-as-library hidden/Features/StatusBar/TrayLayout.swift Tests/LayoutTests.swift -o /tmp/clean-tray-layout-tests
 /tmp/clean-tray-layout-tests
+swiftc -parse-as-library -framework AppKit -framework ApplicationServices -framework ScreenCaptureKit hidden/Common/Constant.swift hidden/Features/StatusBar/Tray{Layout,Items}.swift Tests/CaptureTests.swift -o /tmp/clean-tray-capture-tests
+/tmp/clean-tray-capture-tests
 ```
