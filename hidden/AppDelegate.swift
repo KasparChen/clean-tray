@@ -28,7 +28,7 @@ import ApplicationServices
     }
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
-        if ["com.dwarvesv.minimalbar"].contains(where: { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty }) {
+        if !NSRunningApplication.runningApplications(withBundleIdentifier: "com.dwarvesv.minimalbar").isEmpty {
             let alert = NSAlert()
             alert.messageText = L10n.tr("app.conflict.title")
             alert.informativeText = L10n.tr("app.conflict.body")

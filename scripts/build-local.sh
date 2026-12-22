@@ -21,8 +21,7 @@ if [[ -z "$identity" ]]; then
         echo "Run 'security find-identity -v -p codesigning' and set SIGNING_IDENTITY and DEVELOPMENT_TEAM." >&2
         exit 1
     elif [[ "$count" -gt 1 ]]; then
-        echo "Multiple valid 'Apple Development' identities found:" >&2
-        printf '%s\n' "$matches" >&2
+        echo "Found $count matching signing identities." >&2
         echo "Set SIGNING_IDENTITY=<SHA-1 or full name> (and optionally DEVELOPMENT_TEAM) to select one." >&2
         exit 1
     fi

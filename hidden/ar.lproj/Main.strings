@@ -70,8 +70,8 @@
 /* Class = "NSMenuItem"; title = "Hide Clean Tray"; ObjectID = "Olw-nP-bQN"; */
 "Olw-nP-bQN.title" = "أخف الشريط المخفي";
 
-/* Class = "NSTextFieldCell"; title = "Follow us on Twitter"; ObjectID = "Tba-C7-Zr8"; */
-"Tba-C7-Zr8.title" = "تابعنا على تويتر";
+/* Class = "NSTextFieldCell"; title = "View on GitHub"; ObjectID = "Tba-C7-Zr8"; */
+"Tba-C7-Zr8.title" = "عرض على GitHub";
 
 /* Class = "NSMenuItem"; title = "Hide Others"; ObjectID = "Vdr-fp-XzO"; */
 "Vdr-fp-XzO.title" = "أخف الآخرين";

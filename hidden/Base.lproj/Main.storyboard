@@ -252,7 +252,7 @@
                                                             <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                         </textFieldCell>
                                                         <userDefinedRuntimeAttributes>
-                                                            <userDefinedRuntimeAttribute type="string" keyPath="href" value="https://dwarves.foundation/"/>
+                                                            <userDefinedRuntimeAttribute type="string" keyPath="href" value="https://github.com/KasparChen/clean-tray"/>
                                                         </userDefinedRuntimeAttributes>
                                                     </textField>
                                                 </subviews>
@@ -274,17 +274,17 @@
                                                             <constraint firstAttribute="height" constant="24" id="lfy-Or-pRi"/>
                                                             <constraint firstAttribute="width" constant="24" id="urd-ld-QXS"/>
                                                         </constraints>
-                                                        <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="ico_twitter" id="tB4-GY-gGd"/>
+                                                        <imageCell key="cell" refusesFirstResponder="YES" alignment="left" imageScaling="proportionallyDown" image="ico_github" id="tB4-GY-gGd"/>
                                                     </imageView>
                                                     <textField horizontalHuggingPriority="251" verticalHuggingPriority="750" translatesAutoresizingMaskIntoConstraints="NO" id="c5D-4V-z75" customClass="HyperlinkTextField" customModule="Clean_Tray" customModuleProvider="target">
                                                         <rect key="frame" x="30" y="4" width="125" height="16"/>
-                                                        <textFieldCell key="cell" lineBreakMode="clipping" title="Follow us on Twitter" id="Tba-C7-Zr8">
+                                                        <textFieldCell key="cell" lineBreakMode="clipping" title="View on GitHub" id="Tba-C7-Zr8">
                                                             <font key="font" metaFont="system"/>
                                                             <color key="textColor" name="labelColor" catalog="System" colorSpace="catalog"/>
                                                             <color key="backgroundColor" name="textBackgroundColor" catalog="System" colorSpace="catalog"/>
                                                         </textFieldCell>
                                                         <userDefinedRuntimeAttributes>
-                                                            <userDefinedRuntimeAttribute type="string" keyPath="href" value="https://twitter.com/dwarvesf"/>
+                                                            <userDefinedRuntimeAttribute type="string" keyPath="href" value="https://github.com/KasparChen/clean-tray"/>
                                                         </userDefinedRuntimeAttributes>
                                                     </textField>
                                                 </subviews>

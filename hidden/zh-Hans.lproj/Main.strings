@@ -245,8 +245,8 @@
 /* Class = "NSMenuItem"; title = "Jump to Selection"; ObjectID = "S0p-oC-mLd"; */
 "S0p-oC-mLd.title" = "Jump to Selection";
 
-/* Class = "NSTextFieldCell"; title = "Follow us on Twitter"; ObjectID = "Tba-C7-Zr8"; */
-"Tba-C7-Zr8.title" = "在推特上关注我们";
+/* Class = "NSTextFieldCell"; title = "View on GitHub"; ObjectID = "Tba-C7-Zr8"; */
+"Tba-C7-Zr8.title" = "在 GitHub 上查看";
 
 /* Class = "NSMenu"; title = "Window"; ObjectID = "Td7-aD-5lo"; */
 "Td7-aD-5lo.title" = "Window";

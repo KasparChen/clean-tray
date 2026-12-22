@@ -70,8 +70,8 @@
 /* Class = "NSMenuItem"; title = "Hide Clean Tray"; ObjectID = "Olw-nP-bQN"; */
 "Olw-nP-bQN.title" = "Sakrij Clean Tray";
 
-/* Class = "NSTextFieldCell"; title = "Follow us on Twitter"; ObjectID = "Tba-C7-Zr8"; */
-"Tba-C7-Zr8.title" = "Prati nas na Twitteru";
+/* Class = "NSTextFieldCell"; title = "View on GitHub"; ObjectID = "Tba-C7-Zr8"; */
+"Tba-C7-Zr8.title" = "Pogledaj na GitHubu";
 
 /* Class = "NSMenuItem"; title = "Hide Others"; ObjectID = "Vdr-fp-XzO"; */
 "Vdr-fp-XzO.title" = "Sakrij ostalo";
