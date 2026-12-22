@@ -124,7 +124,4 @@ DerivedData/
 /*.gcno
 **/xcshareddata/WorkspaceSettings.xcsettings
 
-# Local artwork drafts
-Artwork/logo-*/
-
 # End of https://www.gitignore.io/api/macos,swift

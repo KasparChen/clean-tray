@@ -1,22 +1,28 @@
 # Contributing
 
-When contributing to this repository, please first discuss the change you wish to make via issue,
-email, or any other method with the owners of this repository before making a change. 
+Contributions are welcome. For larger changes, please open an issue first at [GitHub Issues](https://github.com/KasparChen/clean-tray/issues) to align on the scope and approach before opening a pull request.
 
-Please note we have a code of conduct, please follow it in all your interactions with the project.
+Please follow the Code of Conduct below in all interactions with the project.
 
 ## Pull Request Process
 
-1. Ensure any install or build dependencies are removed before the end of the layer when doing a 
-   build.
-2. Please fully test whether the existing features are affected by your modifications.
-3. Follow the git-flow workflow. You can see more about git-flow [here](https://www.atlassian.com/git/tutorials/comparing-workflows/gitflow-workflow)
+1. Keep pull requests focused on a single feature, fix, or refactor, and target `main`.
+2. Run the standalone unit tests and verify a local Release build before submitting:
+
+```sh
+swiftc -parse-as-library Sources/CleanTray/Features/StatusBar/TrayLayout.swift Tests/LayoutTests.swift -o /tmp/clean-tray-layout-tests && /tmp/clean-tray-layout-tests
+swiftc -parse-as-library -framework AppKit -framework ApplicationServices -framework ScreenCaptureKit Sources/CleanTray/Common/Constant.swift Sources/CleanTray/Features/StatusBar/Tray{Layout,Items}.swift Tests/CaptureTests.swift -o /tmp/clean-tray-capture-tests && /tmp/clean-tray-capture-tests
+./scripts/build-local.sh
+```
+
+3. Update both `README.md` and `README.zh-CN.md` if your change alters user-facing behavior or setup steps.
 
 ### Branch name convention
 
-The branch name meaning should be clear and follow these conventions:
-- Feature branch should be `feature/add-something`
-- Bugfix branch should be `bugfix/fix-something`
+Use clear, descriptive branch names such as:
+- `feature/<topic>` for new features
+- `fix/<topic>` for bug fixes
+- `docs/<topic>` for documentation updates
 
 ## Code of Conduct
 
